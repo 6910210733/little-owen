@@ -5,44 +5,64 @@ import { mixSpeed } from '../../core/data/equipment';
 import { ingredient } from '../../core/data/ingredients';
 import { clamp, rng } from '../../core/rng';
 import { latest, versionOf } from '../../core/recipe';
-import type { RecipeVersion } from '../../core/schema';
+import { MACHINE_NAMES, type HelperId } from '../../core/data/machines';
+import type { GameState, RecipeVersion, Stage } from '../../core/schema';
 import { sfx } from '../../audio/audio';
 import { rt, type Cook } from '../../game/runtime';
 import { COOK_Z, PREP_SPOTS } from '../../game/layout';
-import { me } from '../../store/net';
+import { freeSpotNear } from '../../game/actions';
+import { me, useNet } from '../../store/net';
 import { pickName, stageKey, useT } from '../../i18n';
 import { run, useGame } from '../../store/game';
 import { useUi, type Win } from '../../store/ui';
 import { FoodIcon, Icon, IngredientIcon, Stars } from '../icons';
 import { amount, Upgrade, useFrameLoop, useHold, Window } from '../kit';
 
+const tag = () => Math.random().toString(36).slice(2, 10).padEnd(8, '0');
+const HAND: Stage[] = ['mix', 'knead', 'shape'];
+
 export function PrepWindow({ win }: { win: Win }) {
   const T = useT();
-  const s = useGame((x) => x.game)!;
+  const s = useGame((x) => x.game)!, my = useNet((n) => n.me);
   const [picked, setPicked] = useState<string | null>(win.recipeId ?? null);
-  // Your bowl, by name or by being yours: online, the server may have numbered it differently.
-  const work = s.work.find((w) => w.id === win.workId) ?? (win.workId ? s.work.find((w) => w.by === me() && w.loc.startsWith('prep')) : undefined);
+  // What's been poured so far lives here, so nothing on the network can empty the bowl.
+  const [got, setGot] = useState<Record<string, number>>({});
+  // The bowl has a name you gave it, so this is always yours and never a friend's.
+  const work = s.work.find((w) => w.id === win.workId);
   const stage = work ? stageOf(s, work) : null;
   const recipe = work ? versionOf(s.recipes.find((r) => r.id === work.recipeId)!, work.v) : picked ? latest(s.recipes.find((r) => r.id === picked)!) : null;
-  const cooking = !!recipe && stage !== 'done' && !(stage && ['bake', 'cool', 'decorate'].includes(stage));
+  const cooking = !!recipe && (!stage || HAND.includes(stage as Stage));
   const mode: Cook['mode'] = stage === 'mix' || stage === 'knead' || stage === 'shape' ? stage : 'measure';
-  const spot = work?.loc.startsWith('prep') ? Number(work.loc.split(':')[1]) : Math.max(0, PREP_SPOTS.findIndex((_, i) => !s.work.some((w) => w.loc === `prep:${i}`)));
-  const recipeId = work?.recipeId ?? picked;
+  const mine = s.claims[my]?.startsWith('prep:') ? Number(s.claims[my]!.slice(5)) : null;
+  const wanted = work?.loc.startsWith('prep:') ? Number(work.loc.slice(5)) : null;
+  // Keep a place while you work. If a friend got there first, you're moved to the next free one with everything in your bowl.
+  const spot = wanted ?? mine;
   useEffect(() => {
-    if (!cooking || !recipe || !recipeId) { rt.activity = null; rt.workAt = null; rt.cook = null; return; }
+    if (!cooking || (mine !== null && (wanted === null || wanted === mine))) return;
+    const free = wanted ?? freeSpotNear(s, 'prep');
+    if (free === null) { useUi.getState().toast(T('err_table_busy'), 'bad'); setPicked(null); return; }
+    run('claimSpot', { kind: 'prep', spot: free });
+  }, [cooking, mine, wanted]); // eslint-disable-line react-hooks/exhaustive-deps
+  const recipeId = work?.recipeId ?? picked, v = recipe?.v;
+  useEffect(() => {
+    if (!cooking || !recipe || !recipeId || spot === null) { rt.activity = null; rt.workAt = null; rt.cook = null; return; }
     rt.activity = mode === 'measure' ? 'bake' : mode === 'mix' ? 'mix' : 'knead';
+    rt.cook = { mode, spot, recipeId, v: recipe.v, lines: recipe.ingredients, amounts: work ? { ...work.measured } : got, pouring: null, angle: 0, progress: 0, ring: null, squash: 0, size: 0.42, target: 0.95, wide: ['bread', 'pastry', 'fried'].includes(recipe.category) ? 1.35 : 1 };
+  }, [cooking, mode, spot === null, recipeId, v]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (spot === null || !cooking) return;
     rt.workAt = { x: PREP_SPOTS[spot]!.x, z: COOK_Z, face: 0, y: 0.26 };
-    rt.cook = { mode, spot, recipeId, v: recipe.v, lines: recipe.ingredients, amounts: work ? { ...work.measured } : {}, pouring: null, angle: 0, progress: 0, ring: null, squash: 0, size: 0.42, target: 0.95, wide: recipe.category === 'bread' || recipe.category === 'pastry' ? 1.35 : 1 };
-  }, [cooking, mode, spot, recipeId, recipe]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => () => { rt.activity = null; rt.workAt = null; rt.cook = null; }, []);
+    if (rt.cook) rt.cook.spot = spot;
+  }, [spot, cooking]);
+  useEffect(() => () => { rt.activity = null; rt.workAt = null; rt.cook = null; if (useGame.getState().game?.claims[me()]?.startsWith('prep:')) run('releaseSpot', {}); }, []);
 
   const done = (st: 'mix' | 'knead' | 'shape', score: number) => {
     if (!work || !run('completeStage', { workId: work.id, stage: st, score }).ok) return;
     const now = useGame.getState().game!;
     const w = now.work.find((x) => x.id === work.id);
-    if (w && !['mix', 'knead', 'shape'].includes(stageOf(now, w)) && useUi.getState().win?.id === 'prep') { sfx('good'); useUi.getState().open(null); }
+    if (w && !HAND.includes(stageOf(now, w) as Stage) && useUi.getState().win?.id === 'prep') { sfx('good'); useUi.getState().open(null); }
   };
-  if (!recipe) return <PickRecipe onPick={setPicked} />;
+  if (!recipe) return <PickRecipe onPick={(id) => { setGot({}); setPicked(id); }} />;
   const title = pickName(recipe.name);
   const prepStages = recipe.stages.filter((x) => ['measure', 'mix', 'knead', 'shape'].includes(x));
   const at = stage && stage !== 'done' ? stage : 'measure';
@@ -51,15 +71,23 @@ export function PrepWindow({ win }: { win: Win }) {
       <ol className="mb-3 flex gap-2">
         {prepStages.map((x) => <li key={x} className={`flex-1 rounded-full py-1 text-center text-[15px] ${x === at ? 'bg-butter font-medium' : prepStages.indexOf(x) < prepStages.indexOf(at) ? 'bg-mint' : 'bg-white text-soft'}`}>{T(stageKey(x))}</li>)}
       </ol>
-      {!work && picked && <Measure recipe={recipe} onDone={(measured) => {
-        const res = run('startWork', { recipeId: picked, measured });
-        if (res.ok) { sfx('good'); useUi.getState().open({ id: 'prep', workId: res.state.work.at(-1)!.id }); }
+      {!work && picked && <Measure recipe={recipe} got={got} setGot={setGot} onDone={(measured) => {
+        const name = tag();
+        if (run('startWork', { recipeId: picked, measured, tag: name, ...(spot === null ? {} : { spot }) }).ok) { sfx('good'); useUi.getState().open({ id: 'prep', workId: `w-${name}` }); }
       }} />}
       {work && stage === 'mix' && <Mix key="mix" onDone={(x) => done('mix', x)} />}
       {work && stage === 'knead' && <Knead key="knead" onDone={(x) => done('knead', x)} />}
       {work && stage === 'shape' && <Shape key="shape" onDone={(x) => done('shape', x)} />}
+      {work && HAND.includes(stage as Stage) && <ByMachine s={s} workId={work.id} id={stage === 'shape' ? 'sheeter' : 'mixer'} />}
     </Window>
   );
+}
+
+/** Hand the bowl to a machine and get on with something else. */
+function ByMachine({ s, workId, id }: { s: GameState; workId: string; id: HelperId }) {
+  const T = useT(), busy = s.work.some((w) => w.loc === `${id}:0`), machine = pickName(MACHINE_NAMES[id]);
+  const go = () => { if (run('moveWork', { workId, to: id }).ok) { sfx('motor'); useUi.getState().toast(T('mc_started', { machine }), 'info'); useUi.getState().open(null); } };
+  return <button className="btn btn-mint relative z-[26] mx-auto mt-3 flex w-full max-w-80 items-center justify-center gap-2" disabled={busy} onClick={go}><Icon id="gear" size={22} />{T(busy ? 'mc_busy' : 'mc_run', { machine })}</button>;
 }
 
 function PickRecipe({ onPick }: { onPick: (id: string) => void }) {
@@ -94,10 +122,11 @@ function ScenePad(p: { onDown?: (e: Press) => void; onMove?: (e: Press) => void;
 }
 
 // ---- 1. Measuring: hold to pour, and what's in the bowl is what gets baked ----
-function Measure({ recipe, onDone }: { recipe: RecipeVersion; onDone: (m: Record<string, number>) => void }) {
+type Amounts = Record<string, number>;
+function Measure({ recipe, got, setGot, onDone }: { recipe: RecipeVersion; got: Amounts; setGot: (f: Amounts | ((g: Amounts) => Amounts)) => void; onDone: (m: Amounts) => void }) {
   const T = useT();
   const s = useGame((x) => x.game)!;
-  const [got, setGot] = useState<Record<string, number>>({}), [auto, setAuto] = useState(false);
+  const [auto, setAuto] = useState(false);
   useEffect(() => { if (rt.cook) rt.cook.amounts = got; }, [got]);
   const add = (id: string, n: number) => setGot((g) => ({ ...g, [id]: Math.min(stockOf(s, id), Math.max(0, (g[id] ?? 0) + n)) }));
   const all = recipe.ingredients.every((l) => (got[l.id] ?? 0) > 0);

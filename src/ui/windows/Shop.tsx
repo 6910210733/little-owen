@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { customer, TYPES } from '../../core/data/customers';
 import { ingredient, type IngredientGroup } from '../../core/data/ingredients';
-import { isActive, missingFor, stockOf } from '../../core/game';
+import { caseFor, isActive, missingFor, stockOf } from '../../core/game';
 import { lineTotal, marketOffers } from '../../core/market';
 import { latest, versionOf } from '../../core/recipe';
 import type { Order } from '../../core/schema';
@@ -25,7 +25,7 @@ export function OrdersWindow() {
           const who = customer(o.customer), left = Math.max(0, 1 - o.waited / o.patience), r = s.recipes.find((x) => x.id === o.items[0]!.recipeId);
           return (
             <li key={o.id} className="card">
-              <div className="flex items-center gap-3"><Portrait look={who.look} size={54} mood={left < 0.3 ? 'sad' : 'ok'} /><div className="min-w-0 flex-1"><p><b className="font-medium">{pickName(who.name)}</b> <span className="text-[15px] text-soft">{pickName(TYPES[who.type].name)}</span></p><Items o={o} /><p className="text-[15px] text-soft">{o.special && `${T('order_special')} · `}{T(`st_${o.status}` as Key)}</p></div>{r && <FoodIcon recipe={versionOf(r, o.items[0]!.v)} size={52} />}</div>
+              <div className="flex items-center gap-3"><Portrait look={who.look} size={54} mood={left < 0.3 ? 'sad' : 'ok'} /><div className="min-w-0 flex-1"><p><b className="font-medium">{pickName(who.name)}</b> <span className="text-[15px] text-soft">{pickName(TYPES[who.type].name)}</span></p><Items o={o} /><p className="text-[15px] text-soft">{o.special && `${T('order_special')} · `}{T(`st_${o.status}` as Key)}{o.status === 'ready' && !o.special && o.items.every((i) => caseFor(s, { recipeId: i.recipeId, v: i.v }) === 'cakes') && ` · ${T('order_picked')}`}</p></div>{r && <FoodIcon recipe={versionOf(r, o.items[0]!.v)} size={52} />}</div>
               <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-[#f5e4d0]"><div className="h-full rounded-full" style={{ width: `${left * 100}%`, background: left > 0.5 ? '#6db892' : left > 0.25 ? '#f0b442' : '#e0637a' }} /></div>
               {o.status === 'pending' && <div className="mt-3 flex gap-2"><button className="btn btn-small flex-1" onClick={() => { sfx('tap'); run('declineOrder', { id: o.id }); }}>{T('order_decline')}</button><button className="btn btn-small btn-main flex-1" onClick={() => { if (run('acceptOrder', { id: o.id }).ok) { sfx('good'); useUi.getState().open(null); } }}>{T('order_accept')}</button></div>}
               {o.status === 'ready' && <button className="btn btn-small btn-main mt-3 w-full" onClick={() => { if (run('serveOrder', { id: o.id }).ok) useUi.getState().open(null); }}>{T('order_serve')}</button>}

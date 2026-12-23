@@ -36,6 +36,8 @@ export const rt = {
   /** Customers waving back, and until when. */
   replies: new Map<string, number>(),
   oven: { take: null as { id: string; done: () => void } | null, ajar: [false, false] as [boolean, boolean] },
+  /** Something on its way out of the fryer, mixer and so on. */
+  machine: { take: null as { id: string; done: () => void; left: number } | null },
   /** A fixed place to stand while working, with a step stool underneath. */
   workAt: null as { x: number; z: number; face: number; y: number } | null,
   cook: null as Cook | null,
@@ -61,5 +63,5 @@ export function playEmote(id: EmoteId) {
   for (const a of rt.sim.agents) if (!a.moving && a.state !== 'EAT' && a.mood !== 'sad' && Math.hypot(a.pos.x - p.x, a.pos.z - p.z) < 4.5) rt.replies.set(a.id, performance.now() + 2600);
 }
 export const playOnce = (anim: Anim, seconds: number) => { rt.oneShot = { anim, left: seconds }; };
-/** Shop minutes run at this pace; ovens and cooling at BAKE_PACE of it. */
+/** Shop minutes run at this pace; ovens and machines at BAKE_PACE of it. */
 export const SECONDS_PER_MINUTE = 0.75;

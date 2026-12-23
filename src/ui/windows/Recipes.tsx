@@ -6,6 +6,7 @@ import { forecast, latest, validateRecipe } from '../../core/recipe';
 import { decodeRecipe, encodeRecipe } from '../../core/save';
 import type { Category, Recipe, RecipeDraft, RecipeLine, Stage } from '../../core/schema';
 import { sfx } from '../../audio/audio';
+import { cookerOf, MACHINE_NAMES } from '../../core/data/machines';
 import { errorText, pickName, stageKey, useT, type Key } from '../../i18n';
 import { run, useGame } from '../../store/game';
 import { useUi, type Win } from '../../store/ui';
@@ -75,7 +76,7 @@ function Details({ r, onBack }: { r: Recipe; onBack: () => void }) {
       <h3 className="mt-4 text-[18px]">{T('bk_ingredients')}</h3>
       <ul className="mt-1 grid grid-cols-2 gap-x-4 gap-y-1.5">{[...v.ingredients, ...v.toppings].map((l, i) => <li key={`${l.id}${i}`} className="flex items-center gap-2"><IngredientIcon id={l.id} size={30} /><span className="min-w-0 flex-1">{pickName(ingredient(l.id).name)}</span><span className="text-soft tabular-nums">{amount(l.id, l.qty)}</span></li>)}</ul>
       <h3 className="mt-4 text-[18px]">{T('bk_steps')}</h3>
-      <p>{v.stages.map((x) => (x === 'bake' ? `${T('stage_bake')} (${T('bk_at', { temp: v.temp, min: v.minutes })})` : T(stageKey(x)))).join(' → ')}</p>
+      <p>{v.stages.map((x) => (x === 'bake' ? `${T(stageKey(x, v.category))} (${T('bk_at', { temp: v.temp, min: v.minutes })})` : T(stageKey(x)))).join(' → ')}</p>
       <h3 className="mt-4 mb-1 text-[18px]">{T('bk_expect')}</h3>
       <div className="card"><QualityBars q={f.quality} /></div>
       {r.history.length > 0 && <><h3 className="mt-4 text-[18px]">{T('bk_history')}</h3><div className="mt-1 flex h-24 items-end gap-1.5">{r.history.map((h, i) => <div key={i} className="flex h-full flex-1 flex-col justify-end text-center text-[13px]"><span>{h.overall}</span><div className="rounded-t-lg" style={{ height: `${h.overall * 0.7}%`, background: h.overall >= 74 ? '#6db892' : h.overall >= 50 ? '#f0b442' : '#e0637a' }} /></div>)}</div></>}
@@ -110,7 +111,7 @@ export function CreatorWindow({ win }: { win: Win }) {
     const i = ingredient(id), key = adding!;
     const qty = i.unit === 'pc' ? 1 : key === 'toppings' ? 30 : i.group === 'flavoring' || i.leaven || id === 'chili' ? Math.max(i.step, i.leaven ? 5 : 4) : 50;
     sfx('pick');
-    set({ [key]: [...d[key], { id, qty }], ...(key === 'toppings' ? { stages: STAGE_ORDER.filter((x) => d.stages.includes(x) || x === 'decorate' || x === 'cool') } : {}) });
+    set({ [key]: [...d[key], { id, qty }], ...(key === 'toppings' ? { stages: STAGE_ORDER.filter((x) => d.stages.includes(x) || x === 'decorate') } : {}) });
     setAdding(null);
   };
   const remove = (key: 'ingredients' | 'toppings', id: string) => { sfx('tap'); const next = d[key].filter((l) => l.id !== id); set({ [key]: next, ...(key === 'toppings' && !next.length ? { stages: d.stages.filter((x) => x !== 'decorate') } : {}) }); };
@@ -162,13 +163,13 @@ export function CreatorWindow({ win }: { win: Win }) {
         <ul className="mt-1 grid gap-0.5">{d.toppings.map((l) => LineRow(l, 'toppings'))}</ul>
       </div>
       <div className="card mt-3">
-        <h3 className="text-[18px]">{T('cr_oven')}</h3>
+        <h3 className="text-[18px]">{pickName(MACHINE_NAMES[cookerOf(d.category)])}</h3>
         <div className="grid gap-x-6 sm:grid-cols-2">
           <div><div className="flex justify-between"><span>{T('cr_temp')}</span><span className="tabular-nums">{d.temp}°C</span></div><Slider label={T('cr_temp')} min={100} max={260} step={5} value={d.temp} onChange={(temp) => set({ temp })} /></div>
           <div><div className="flex justify-between"><span>{T('cr_time')}</span><span className="tabular-nums">{T('oven_min', { n: d.minutes })}</span></div><Slider label={T('cr_time')} min={3} max={90} step={1} value={d.minutes} onChange={(minutes) => set({ minutes })} /></div>
         </div>
         <h3 className="mt-2 text-[18px]">{T('cr_steps')}</h3>
-        <div className="mt-1 flex flex-wrap gap-2">{STAGE_ORDER.map((x) => { const fixed = ['measure', 'mix', 'bake'].includes(x); return <button key={x} className="chip !bg-cream aria-pressed:!bg-mintdeep disabled:opacity-100" aria-pressed={d.stages.includes(x)} disabled={fixed} onClick={() => { sfx('tap'); setStage(x, !d.stages.includes(x)); }}>{d.stages.includes(x) && <Icon id="check" size={15} />}{T(stageKey(x))}</button>; })}</div>
+        <div className="mt-1 flex flex-wrap gap-2">{STAGE_ORDER.map((x) => { const fixed = ['measure', 'mix', 'bake'].includes(x); return <button key={x} className="chip !bg-cream aria-pressed:!bg-mintdeep disabled:opacity-100" aria-pressed={d.stages.includes(x)} disabled={fixed} onClick={() => { sfx('tap'); setStage(x, !d.stages.includes(x)); }}>{d.stages.includes(x) && <Icon id="check" size={15} />}{T(stageKey(x, d.category))}</button>; })}</div>
       </div>
       <div className="card mt-3"><h3 className="mb-1 text-[18px]">{T('cr_forecast')}</h3><QualityBars q={f.quality} />{f.quality.notes.length > 0 && <div className="mt-3"><Notes notes={f.quality.notes} /></div>}</div>
       {(tried ? issues : issues.filter((i) => i.code !== 'no_name')).length > 0 && <ul className="card mt-3 grid gap-1.5 !bg-blush">{(tried ? issues : issues.filter((i) => i.code !== 'no_name')).map((i) => <li key={i.code + (i.id ?? '')} className="flex gap-2"><Icon id={i.level === 'error' ? 'warn' : 'spark'} />{errorText(i.code, i.id)}</li>)}</ul>}

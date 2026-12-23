@@ -13,18 +13,18 @@ import { Icon, type IconId } from './icons';
 /** Inside the computer, the same screens show up as apps, without their own frame. */
 export const InApp = createContext(false);
 
-export function Window({ title, children, foot, size = '', onClose, onBack }: { title: string; children: ReactNode; foot?: ReactNode; size?: string; onClose?: (() => void) | undefined; onBack?: (() => void) | undefined }) {
+export function Window({ title, children, foot, size = '', aside, onClose, onBack }: { title: string; children: ReactNode; foot?: ReactNode; /** Kept in the title bar, in sight while the rest scrolls. */ aside?: ReactNode; size?: string; onClose?: (() => void) | undefined; onBack?: (() => void) | undefined }) {
   const box = useRef<HTMLDivElement>(null);
   const app = useContext(InApp);
   useEffect(() => { if (app) return; sfx('open'); box.current?.focus({ preventScroll: true }); }, [app]);
-  if (app) return <div className="flex h-full min-h-0 flex-col">{onBack && <div className="px-4 pt-2"><button className="btn btn-small" onClick={() => { sfx('tap'); onBack(); }}><Icon id="back" size={16} />{t('back')}</button></div>}<div className="window-body !pt-3">{children}</div>{foot && <div className="window-foot">{foot}</div>}</div>;
+  if (app) return <div className="flex h-full min-h-0 flex-col">{onBack && <div className="px-4 pt-2"><button className="btn btn-small" onClick={() => { sfx('tap'); onBack(); }}><Icon id="back" size={16} />{t('back')}</button></div>}<div className="window-body !pt-3">{aside && <div className="mb-2.5 flex justify-end">{aside}</div>}{children}</div>{foot && <div className="window-foot">{foot}</div>}</div>;
   const close = onClose ?? (() => { sfx('close'); useUi.getState().open(null); });
   return (
     <section ref={box} tabIndex={-1} role="dialog" aria-label={title} className={`window ${size} !outline-none`}>
       <div className="awning" />
       <header className="flex items-center gap-3 px-5 pt-1 pb-2">
         {onBack && <button className="round" aria-label={t('back')} onClick={() => { sfx('tap'); onBack(); }}><Icon id="back" /></button>}
-        <h2 className="min-w-0 flex-1 text-[23px]">{title}</h2>
+        <h2 className="min-w-0 flex-1 text-[23px]">{title}</h2>{aside}
         <button className="round" aria-label={t('close')} onClick={close}><Icon id="close" /></button>
       </header>
       <div className="window-body">{children}</div>

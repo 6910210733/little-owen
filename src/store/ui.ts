@@ -3,13 +3,13 @@ import { isOnline } from './net';
 import type { StationId } from '../game/layout';
 
 export type Screen = 'menu' | 'create' | 'play';
-export type WindowId = 'prep' | 'oven' | 'decorate' | 'result' | 'stock' | 'display' | 'orders' | 'inventory' | 'market' | 'book' | 'creator' | 'report' | 'pause' | 'settings' | 'saves' | 'bin' | 'close' | 'help' | 'computer' | 'build' | 'wardrobe' | 'mood' | 'emote' | 'paint' | 'furnish';
+export type WindowId = 'prep' | 'oven' | 'machine' | 'decorate' | 'result' | 'stock' | 'display' | 'orders' | 'inventory' | 'market' | 'book' | 'creator' | 'report' | 'pause' | 'settings' | 'saves' | 'bin' | 'close' | 'help' | 'computer' | 'build' | 'wardrobe' | 'mood' | 'emote' | 'paint' | 'furnish';
 export interface Win { id: WindowId; workId?: string; recipeId?: string | null; back?: WindowId; app?: string }
 export type ToastTone = 'info' | 'good' | 'bad' | 'coin';
 export interface Toast { id: number; text: string; tone: ToastTone }
 
 /** Time keeps moving while you bake. Everything else gives you time to think. */
-const LIVE: WindowId[] = ['prep', 'oven', 'decorate', 'result', 'emote'];
+const LIVE: WindowId[] = ['prep', 'oven', 'machine', 'decorate', 'result', 'emote'];
 
 interface Ui {
   screen: Screen;

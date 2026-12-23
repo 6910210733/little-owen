@@ -7,7 +7,8 @@ import { input, onPress, press } from '../game/input';
 import { pickName, stageKey, useT, type Key } from '../i18n';
 import { useGame } from '../store/game';
 import { isOnline, useNet } from '../store/net';
-import { clockText as leftText, timers, type Timer } from '../game/timers';
+import { timerLabel } from './Bubbles';
+import { timers, type Timer } from '../game/timers';
 import { Chat } from './windows/Online';
 import { useSettings, type CameraMode } from '../store/settings';
 import { useUi, type WindowId } from '../store/ui';
@@ -18,23 +19,25 @@ import { FoodIcon, Icon, type IconId } from './icons';
 
 const clockText = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(Math.floor((m % 60) / 10) * 10).padStart(2, '0')}`;
 
-/** Everything in the oven and on the rack, wherever you are in the shop. */
+/** Everything in the ovens and machines, wherever you are in the shop. */
 function Timers({ list, touch, small }: { list: Timer[]; touch: boolean; small: boolean }) {
-  const T = useT();
   const s = useGame((x) => x.game)!;
   if (!list.length) return null;
+  // Only the ones that need you soonest; the rest are a number.
+  const most = touch ? 3 : small ? 5 : 6;
   return (
     <ul className={`timer absolute flex gap-1.5 ${small ? 'bottom-3 left-[max(12px,var(--in-l))] flex-col portrait:hidden' : touch ? 'top-[176px] left-[max(12px,var(--in-l))] flex-col short:top-auto short:bottom-3 short:left-[calc(max(18px,var(--in-l))+158px)] short:max-w-[calc(100%-430px)] short:flex-row short:flex-wrap-reverse' : 'top-[122px] left-3 flex-col'}`}>
-      {list.map((t) => {
-        const v = versionOf(s.recipes.find((r) => r.id === t.work.recipeId)!, t.work.v), oven = t.kind === 'oven', ready = oven ? t.ratio >= 0.98 : t.state === 'cool', hot = oven && (t.state === 'dark' || t.state === 'burnt');
-        const color = hot ? '#cf4562' : ready ? '#4f9f7c' : oven ? '#f0a23c' : '#8fb7dd', R = 19, len = 2 * Math.PI * R;
+      {list.slice(0, most).map((t) => {
+        const v = versionOf(s.recipes.find((r) => r.id === t.work.recipeId)!, t.work.v), cook = t.kind === 'cook', { ready, hot } = t;
+        const color = hot ? '#cf4562' : ready ? '#4f9f7c' : cook ? '#f0a23c' : '#8fb7dd', R = 19, len = 2 * Math.PI * R;
         return (
-          <li key={t.id} className={`flex w-fit items-center gap-2 rounded-[20px] py-1.5 pr-4 pl-2 leading-tight ${hot ? 'note-bad' : ready ? 'note-good' : 'bg-vanilla/70'} ${ready && oven ? 'wiggle-soft' : ''}`}>
-            <span className="relative grid size-11 place-items-center [&>:last-child]:relative"><svg className="absolute inset-0 -rotate-90" viewBox="0 0 44 44"><circle cx="22" cy="22" r={R} fill="#fff" stroke="#f0e2d0" strokeWidth="4" /><circle cx="22" cy="22" r={R} fill="none" stroke={color} strokeWidth="4" strokeLinecap="round" strokeDasharray={`${Math.min(1, t.ratio) * len} ${len}`} /></svg><FoodIcon recipe={v} size={26} state={oven ? (t.ratio < 0.35 ? 'dough' : (t.state as 'perfect')) : 'perfect'} /></span>
-            <span><b className="block text-[20px] font-medium tabular-nums">{hot ? T('tm_burning') : ready ? T(oven ? 'tm_out' : 'tm_ready') : leftText(t.left)}</b><span className={`block max-w-40 truncate text-[15px] ${hot ? '' : 'text-ink'}`}>{pickName(v.name)}</span></span>
+          <li key={t.id} className={`flex w-fit items-center gap-2 rounded-[20px] py-1.5 pr-4 pl-2 leading-tight ${hot ? 'note-bad' : ready ? 'note-good' : 'bg-vanilla/70'} ${ready ? 'wiggle-soft' : ''}`}>
+            <span className="relative grid size-11 place-items-center [&>:last-child]:relative"><svg className="absolute inset-0 -rotate-90" viewBox="0 0 44 44"><circle cx="22" cy="22" r={R} fill="#fff" stroke="#f0e2d0" strokeWidth="4" /><circle cx="22" cy="22" r={R} fill="none" stroke={color} strokeWidth="4" strokeLinecap="round" strokeDasharray={`${Math.min(1, t.ratio) * len} ${len}`} /></svg><FoodIcon recipe={v} size={26} state={cook ? (t.ratio < 0.35 ? 'dough' : (t.state as 'perfect')) : 'perfect'} /></span>
+            <span><b className="block text-[20px] font-medium tabular-nums">{timerLabel(t)}</b><span className={`block max-w-40 truncate text-[15px] ${hot ? '' : 'text-ink'}`}>{pickName(v.name)}</span></span>
           </li>
         );
       })}
+      {list.length > most && <li className="w-fit rounded-full bg-vanilla/70 px-3 py-0.5 text-[15px]">+{list.length - most}</li>}
     </ul>
   );
 }
@@ -76,6 +79,8 @@ export function Hud() {
         <div className={`flex items-center gap-2 rounded-2xl bg-vanilla py-1.5 pr-4 pl-2 leading-tight ${busy ? 'portrait:hidden' : ''}`}>
           <Icon id="clock" size={34} />
           <div><p className="font-title text-[17px] font-bold whitespace-nowrap">{T('day', { n: s.day })}{(s.phase === 'open' || s.phase === 'closing') && <span className="ml-2 tabular-nums">{clockText(s.clock)}</span>}</p><p className={`text-[14px] whitespace-nowrap ${s.phase === 'open' ? 'text-mintdeep' : 'text-soft'}`}>{T(`phase_${s.phase}`)}</p></div>
+          {/* Your money stays in sight whatever you're looking at. */}
+          {win && <span className={`ml-1 flex items-center gap-1 border-l-2 border-[#f0dfc9] pl-3 text-[18px] font-medium tabular-nums ${busy ? '' : 'portrait:hidden'}`} title={T('coins')} id="hud-coins"><Icon id="coin" size={24} />{s.coins}</span>}
         </div>
         <div className={`flex items-center gap-2 ${busy ? 'hidden' : win ? 'landscape:hidden' : ''}`}>
           <div className="flex items-center gap-3 rounded-2xl bg-vanilla px-3.5 py-2 text-[17px] font-medium tabular-nums portrait:gap-2.5 portrait:px-2.5">
@@ -102,7 +107,7 @@ export function Hud() {
 
       {!win && held && <div className={`absolute flex items-center gap-2 rounded-2xl bg-vanilla py-1 pr-4 pl-1.5 leading-tight ${touch ? 'left-3 top-[72px]' : 'right-3 bottom-3'}`}>
         <FoodIcon recipe={versionOf(s.recipes.find((r) => r.id === held.recipeId)!, held.v)} size={46} state={held.result?.doneness ?? 'dough'} />
-        <div><p className="font-medium">{pickName(versionOf(s.recipes.find((r) => r.id === held.recipeId)!, held.v).name)}</p><p className="text-[14px] text-soft">{stageOf(s, held) === 'done' ? T('result_made', { n: held.qty }) : T(stageKey(stageOf(s, held) as 'bake'))}</p></div>
+        <div><p className="font-medium">{pickName(versionOf(s.recipes.find((r) => r.id === held.recipeId)!, held.v).name)}</p><p className="text-[14px] text-soft">{stageOf(s, held) === 'done' ? T('result_made', { n: held.qty }) : T(stageKey(stageOf(s, held) as 'bake', versionOf(s.recipes.find((r) => r.id === held.recipeId)!, held.v).category))}</p></div>
       </div>}
 
       {action && !touch && <button key={focus} className="pop pointer-events-auto absolute bottom-6 left-1/2 flex min-h-12 -translate-x-1/2 items-center gap-3 rounded-2xl bg-vanilla py-2 pr-5 pl-2.5 text-[17px] font-medium" onClick={action.run}><kbd className="grid size-9 place-items-center rounded-xl bg-straw font-body text-white">E</kbd>{T(action.key, action.vars)}</button>}

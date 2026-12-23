@@ -5,9 +5,10 @@ import { useGame } from '../../store/game';
 import { useSettings } from '../../store/settings';
 import { useUi } from '../../store/ui';
 import { attachLook, attachMouseLook, input, moveIntent } from '../input';
-import { DECOR_SPOT, PREP_SPOTS, roomOf, station, YARD, type Side } from '../layout';
+import { DECOR_SPOTS, PREP_SPOTS, roomOf, station, YARD, type Side, type StationId } from '../layout';
 import { rt } from '../runtime';
 import { buildCam, usePreview } from '../build';
+import { useStudio } from '../studio';
 
 const ease = (a: number, b: number, k: number, dt: number) => a + (b - a) * (1 - Math.exp(-k * dt));
 /** Shortest way round. */
@@ -18,7 +19,7 @@ const BESIDE_WIDE = ['market', 'book', 'creator', 'inventory'];
 /** Dressing up: stand back far enough to see hat and shoes. */
 const mirror = (portrait: boolean) => ({ yaw: 0.32, pitch: 0.17, dist: portrait ? 7.4 : 4.1, ty: 0.92, fov: 34 });
 
-export const inFirstPerson = () => { const u = useUi.getState(); return useSettings.getState().camera === 'first' && u.screen === 'play' && !rt.emote && !['prep', 'decorate', 'build', 'computer', 'wardrobe', 'mood', 'emote', 'oven', 'paint', 'furnish'].includes(u.win?.id ?? ''); };
+export const inFirstPerson = () => { const u = useUi.getState(); return useSettings.getState().camera === 'first' && u.screen === 'play' && !rt.emote && !['prep', 'decorate', 'build', 'computer', 'wardrobe', 'mood', 'emote', 'oven', 'machine', 'paint', 'furnish'].includes(u.win?.id ?? ''); };
 
 /**
  * Follow: behind you, steered by the mouse. First person: through your eyes. Cosy: tilted from above.
@@ -61,6 +62,9 @@ export function CameraRig() {
         } else if (win.id === 'oven') {
           const s = station('oven');
           tx = s.x - 0.12; ty = 0.62; tz = s.z + 0.35; yaw = 0.16; pitch = 0.36; dist = portrait ? 3.6 : 2.75; fov = 40;
+        } else if (win.id === 'machine') {
+          const s = station((win.app ?? 'mixer') as StationId);
+          tx = s.x; ty = win.app === 'steamer' ? 1.2 : 1.1; tz = s.z + 0.1; yaw = 0.24; pitch = 0.5; dist = portrait ? 3.0 : 2.15; fov = 38;
         } else if (win.id === 'paint' || win.id === 'furnish') {
           // Steady enough to compare colours, and you can still drag it round.
           const r = roomOf(useGame.getState().game?.shop.level ?? 1), at = usePreview.getState().item;
@@ -69,7 +73,7 @@ export function CameraRig() {
           if (win.id === 'furnish' && at) { tx = (tx + at.x * 2) / 3; tz = (tz + at.z * 2) / 3; }
         } else if (win.id === 'decorate') {
           c.studio = THREE.MathUtils.clamp(c.studio + input.zoom * 0.25, 1.0, 3.2);
-          tx = DECOR_SPOT.x; ty = 1.17; tz = DECOR_SPOT.z; yaw = 0; pitch = THREE.MathUtils.clamp(buildCam.studioPitch, 0.12, 1.45); dist = c.studio * (portrait ? 1.75 : 1); fov = 36; if (portrait) wantY = 0.21;
+          const at = DECOR_SPOTS[useStudio.getState().spot]!; tx = at.x; ty = 1.17; tz = at.z; yaw = 0; pitch = THREE.MathUtils.clamp(buildCam.studioPitch, 0.12, 1.45); dist = c.studio * (portrait ? 1.75 : 1); fov = 36; if (portrait) wantY = 0.21;
         } else if (win.id === 'computer') {
           const s = station('computer');
           tx = s.x - 0.16; ty = 1.16; tz = s.z - 0.12; yaw = Math.PI / 2; pitch = 0.03; dist = portrait ? 1.5 : 1.05; fov = 40; wantX = wantY = 0;

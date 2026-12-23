@@ -37,7 +37,6 @@ export function validateRecipe(r: RecipeDraft): Issue[] {
   if (r.stages.includes('decorate') && !r.toppings.length) err('no_toppings');
   if (r.stages.some((s, i) => i > 0 && STAGE_ORDER.indexOf(s) <= STAGE_ORDER.indexOf(r.stages[i - 1]!))) err('stage_order');
   if (!c.bases.includes(r.base)) warn('odd_base');
-  if (r.stages.includes('decorate') && !r.stages.includes('cool')) warn('no_cooling');
   return out;
 }
 
@@ -62,7 +61,7 @@ export function forecast(r: RecipeDraft): Forecast {
     recipe: r, measured: r.ingredients, ingredientQuality: 0.85,
     scores: { mix: 0.92, knead: 0.92, shape: 0.92, decorate: 0.9 },
     heat: plain > need ? need + (plain - need) * 0.6 : plain,
-    avgTemp: r.temp, coolRatio: r.stages.includes('cool') ? 1 : 0, skill: 0, equipment: 1, lucky: false,
+    avgTemp: r.temp, skill: 0, equipment: 1, lucky: false,
   });
   const cost = recipeCost(r);
   const pieces = batchSize(r);

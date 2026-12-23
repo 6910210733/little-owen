@@ -8,7 +8,7 @@ import { useUi } from './store/ui';
 import { Hud, Toasts } from './ui/Hud';
 import { EmoteWindow } from './ui/Emotes';
 import { CreateCharacter, MainMenu } from './ui/Menu';
-import { DisplayWindow, OvenWindow, ResultWindow, StockWindow } from './ui/windows/Bake';
+import { DisplayWindow, MachineWindow, OvenWindow, ResultWindow, StockWindow } from './ui/windows/Bake';
 import { PrepWindow } from './ui/windows/Prep';
 import { MoodWindow, WardrobeWindow } from './ui/windows/Style';
 import { StudioWindow } from './ui/windows/Studio';
@@ -47,6 +47,7 @@ function Windows() {
   switch (win.id) {
     case 'prep': return <PrepWindow win={win} />;
     case 'oven': return <OvenWindow />;
+    case 'machine': return <MachineWindow win={win} />;
     case 'decorate': return <StudioWindow win={win} />;
     case 'computer': return <ComputerWindow win={win} />;
     case 'build': return <BuildBar />;
@@ -57,7 +58,7 @@ function Windows() {
     case 'mood': return <MoodWindow />;
     case 'result': return <ResultWindow win={win} />;
     case 'stock': return <StockWindow win={win} />;
-    case 'display': return <DisplayWindow />;
+    case 'display': return <DisplayWindow win={win} />;
     case 'orders': return <OrdersWindow />;
     case 'inventory': return <InventoryWindow />;
     case 'market': return <MarketWindow />;

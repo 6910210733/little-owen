@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ball, box, cone, cyl, custom, pill, place, ring, slab, type Part, type Placed } from './build';
+import { ball, box, cone, cyl, custom, inside, pill, place, ring, slab, type Part, type Placed } from './build';
 
 /** Shared pastel paint box for the world and the characters. */
 export const C = {
@@ -77,30 +77,90 @@ export const pantry = (): Part[] => [
   ...jar(0.42, 1.245, 0, '#ee5a6f', 0.2), ...jar(0.66, 1.245, 0, '#5b6fc4', 0.18),
 ];
 
-export const rack = (): Part[] => [
-  ...[-0.6, 0.6].flatMap((x) => [-0.28, 0.28].map((z) => cyl(0.025, 0.025, 1.5, x, 0.77, z, C.copper, undefined, 8))),
-  ...[-0.6, 0.6].flatMap((x) => [-0.28, 0.28].map((z) => ball(0.05, x, 0.04, z, C.dark, undefined, undefined, 8))),
-  ...[0.3, 0.72, 1.14].flatMap((y) => [
-    slab(1.2, 0.02, 0.03, 0, y, -0.28, C.copper), slab(1.2, 0.02, 0.03, 0, y, 0.28, C.copper),
-    ...Array.from({ length: 11 }, (_, i) => slab(0.016, 0.014, 0.56, -0.55 + i * 0.11, y, 0, C.steelDark)),
-  ]),
-  ball(0.04, -0.6, 1.53, -0.28, C.copper), ball(0.04, 0.6, 1.53, -0.28, C.copper), ball(0.04, -0.6, 1.53, 0.28, C.copper), ball(0.04, 0.6, 1.53, 0.28, C.copper),
+/** A low cupboard for something to stand on. */
+const cupboard = (w: number, c: string, n = 2): Part[] => [box(w - 0.03, 0.76, 0.68, 0, 0.42, 0, c, 0.04), slab(w - 0.06, 0.07, 0.62, 0, 0.035, 0, C.cocoa), box(w, 0.07, 0.75, 0, 0.845, 0, C.vanilla, 0.03), ...drawers(w - 0.1, 0, 0.345, 0.14, 0.56, n, C.vanilla, C.copper)];
+/** Where the moving pieces of each machine go, measured from its middle on the floor. */
+export const FRYER = { side: 0.18, oil: 1.07, up: 1.2, down: 1.0 };
+export const fryer = (): Part[] => [
+  ...cupboard(0.88, C.mint),
+  // A steel tank with two wells you can see into.
+  slab(0.74, 0.02, 0.5, 0, 0.9, -0.02, C.steelDark), ...[-0.02 - 0.24, -0.02 + 0.24].map((z) => box(0.76, 0.25, 0.03, 0, 1.0, z, C.steel, 0.01)), ...[-0.37, 0, 0.37].map((x) => box(0.03, 0.25, 0.5, x, 1.0, -0.02, C.steel, 0.01)),
+  box(0.76, 0.32, 0.04, 0, 1.24, -0.28, C.steel, 0.015), box(0.5, 0.05, 0.05, 0, 1.41, -0.27, C.strawberry, 0.02),
+  ...[-0.2, 0.2].flatMap((x) => [cyl(0.03, 0.034, 0.03, x, 0.98, 0.25, C.strawberry, [Math.PI / 2, 0, 0], 16), slab(0.007, 0.03, 0.008, x, 0.988, 0.268, C.vanilla)]), slab(0.12, 0.05, 0.008, 0, 0.985, 0.238, C.dark),
 ];
-export const RACK_Y = [0.72, 1.14, 0.3];
+export const basket = (): Part[] => [
+  ...[-1, 1].flatMap((k) => [pill(0.007, 0.36, k * 0.145, 0.08, 0, C.steelDark, [Math.PI / 2, 0, 0]), pill(0.007, 0.27, 0, 0.08, k * 0.19, C.steelDark, [0, 0, Math.PI / 2]), pill(0.005, 0.36, k * 0.135, 0.0, 0, C.steelDark, [Math.PI / 2, 0, 0]), pill(0.005, 0.25, 0, 0.0, k * 0.18, C.steelDark, [0, 0, Math.PI / 2])]),
+  ...Array.from({ length: 6 }, (_, i) => slab(0.004, 0.004, 0.37, -0.115 + i * 0.046, 0, 0, C.steelDark)), ...Array.from({ length: 7 }, (_, i) => slab(0.27, 0.004, 0.004, 0, 0, -0.15 + i * 0.05, C.steelDark)),
+  ...[-1, 1].flatMap((k) => Array.from({ length: 6 }, (_, i) => slab(0.004, 0.08, 0.004, k * 0.14, 0.04, -0.15 + i * 0.06, C.steelDark))), ...[-1, 1].flatMap((k) => Array.from({ length: 5 }, (_, i) => slab(0.004, 0.08, 0.004, -0.1 + i * 0.05, 0.04, k * 0.185, C.steelDark))),
+  pill(0.009, 0.14, 0, 0.13, 0.25, C.steelDark, [Math.PI / 2 - 0.45, 0, 0]), pill(0.017, 0.09, 0, 0.185, 0.35, C.strawberry, [Math.PI / 2 - 0.45, 0, 0]),
+];
+export const WAFFLE = { side: 0.2, plate: 0.975, hinge: -0.17 };
+export const waffle = (): Part[] => [
+  ...cupboard(0.88, C.pink),
+  ...[-0.2, 0.2].flatMap((x) => [cyl(0.185, 0.17, 0.07, x, 0.925, 0, C.strawberry, undefined, 30), cyl(0.165, 0.165, 0.012, x, 0.965, 0, C.dark, undefined, 28), ...[-1, 0, 1].flatMap((i) => [slab(0.008, 0.008, 0.24 - Math.abs(i) * 0.05, x + i * 0.07, 0.973, 0, '#6d4c44'), slab(0.24 - Math.abs(i) * 0.05, 0.008, 0.008, x, 0.973, i * 0.07, '#6d4c44')]), box(0.12, 0.09, 0.05, x, 0.955, -0.185, C.steelDark, 0.015), pill(0.016, 0.05, x, 0.93, 0.2, C.vanilla, [Math.PI / 2, 0, 0])]),
+];
+/** Hinged at the back. */
+export const waffleLid = (): Part[] => [
+  cyl(0.17, 0.185, 0.07, 0, 0.05, 0.17, C.strawberry, undefined, 30), cyl(0.165, 0.165, 0.012, 0, 0.01, 0.17, C.dark, undefined, 28), ball(0.1, 0, 0.085, 0.17, C.pink, [1, 0.12, 1], undefined, 20),
+  pill(0.018, 0.09, 0, 0.055, 0.39, C.vanilla, [Math.PI / 2, 0, 0]), pill(0.008, 0.06, 0, 0.05, 0.34, C.steelDark, [Math.PI / 2, 0, 0]),
+];
+export const STEAMER = { tiers: [1.05, 1.175], lid: 1.3 };
+const BAMBOO = '#e8c389', BAMBOO_DARK = '#c08f55';
+export const steamer = (): Part[] => [
+  ...cupboard(0.88, C.mint), cyl(0.2, 0.22, 0.03, 0, 0.895, 0, C.dark, undefined, 24), cyl(0.3, 0.26, 0.12, 0, 0.97, 0, C.copper, undefined, 30), ring(0.3, 0.012, 0, 1.03, 0, C.copper, [Math.PI / 2, 0, 0], undefined, 32), ...[-1, 1].map((k) => ring(0.045, 0.012, k * 0.315, 0.99, 0, C.woodDark, [Math.PI / 2, 0, 0], undefined, 14)),
+];
+export const steamTier = (): Part[] => [
+  custom(() => new THREE.CylinderGeometry(0.28, 0.28, 0.115, 34, 1, true), 0, 0.058, 0, BAMBOO), custom(() => inside(new THREE.CylinderGeometry(0.262, 0.262, 0.115, 34, 1, true)), 0, 0.058, 0, '#f3d8a8'), custom(() => new THREE.RingGeometry(0.262, 0.28, 34).rotateX(-Math.PI / 2), 0, 0.1155, 0, BAMBOO),
+  ...[0.02, 0.095].map((y) => ring(0.281, 0.007, 0, y, 0, BAMBOO_DARK, [Math.PI / 2, 0, 0], undefined, 34)), ...Array.from({ length: 11 }, (_, i) => { const x = -0.23 + i * 0.046; return slab(0.032, 0.006, Math.sqrt(0.262 ** 2 - x * x) * 2, x, 0.012, 0, i % 2 ? BAMBOO : '#f0cf98'); }),
+];
+export const steamLid = (): Part[] => [ball(0.283, 0, 0, 0, BAMBOO, [1, 0.32, 1], undefined, 34), ring(0.281, 0.012, 0, 0.004, 0, BAMBOO_DARK, [Math.PI / 2, 0, 0], undefined, 34), ...[0, 1, 2].map((i) => ring(0.2 - i * 0.06, 0.004, 0, 0.066 + i * 0.014, 0, BAMBOO_DARK, [Math.PI / 2, 0, 0], undefined, 26)), ball(0.028, 0, 0.108, 0, C.woodDark, undefined, undefined, 12)];
+export const MIXER = { pivot: { y: 1.34, z: -0.19 }, bowl: { y: 0.915, z: 0.08 } };
+export const mixer = (): Part[] => [
+  ...cupboard(0.8, C.pink), box(0.3, 0.05, 0.54, 0, 0.905, 0, C.strawberry, 0.03), box(0.17, 0.42, 0.17, 0, 1.11, -0.2, C.strawberry, 0.06), cyl(0.12, 0.13, 0.02, 0, 0.935, 0.08, C.steelDark, undefined, 22), cyl(0.022, 0.026, 0.03, 0.095, 1.02, -0.2, C.vanilla, [0, 0, -Math.PI / 2], 14),
+];
+/** The top half, which tips back. Measured from its hinge. */
+export const mixerHead = (): Part[] => [custom(() => new THREE.CapsuleGeometry(0.105, 0.3, 8, 22), 0, 0.02, 0.17, C.strawberry, [Math.PI / 2, 0, 0], [1, 1, 0.92]), box(0.212, 0.022, 0.4, 0, 0.0, 0.17, C.vanilla, 0.01), cyl(0.045, 0.05, 0.05, 0, -0.075, 0.27, C.steelDark, undefined, 16), cyl(0.036, 0.036, 0.03, 0, 0.02, 0.44, C.steelDark, [Math.PI / 2, 0, 0], 16)];
+export const mixBowl = (): Part[] => [custom(() => new THREE.SphereGeometry(0.22, 22, 10, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), 0, 0.22, 0, C.steel, undefined, [1, 0.95, 1]), custom(() => inside(new THREE.SphereGeometry(0.208, 22, 10, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2)), 0, 0.222, 0, '#eef1f3', undefined, [1, 0.94, 1]), ring(0.22, 0.012, 0, 0.22, 0, C.steel, [Math.PI / 2, 0, 0]), cyl(0.1, 0.11, 0.02, 0, 0.01, 0, C.steelDark)];
+export const mixerHook = (): Part[] => [cyl(0.014, 0.014, 0.09, 0, -0.045, 0, C.steelDark, undefined, 10), ring(0.065, 0.011, 0, -0.15, 0, C.steel, undefined, undefined, 20), ring(0.065, 0.011, 0, -0.15, 0, C.steel, [0, Math.PI / 2, 0], undefined, 20), pill(0.01, 0.13, 0, -0.15, 0, C.steel)];
+export const SHEETER = { belt: 0.985 };
+export const sheeter = (): Part[] => [
+  ...cupboard(1.3, C.mint, 3),
+  ...[-1, 1].flatMap((k) => [box(0.5, 0.05, 0.42, k * 0.37, 0.945, 0, C.steel, 0.02), slab(0.48, 0.012, 0.36, k * 0.37, 0.975, 0, C.cream), cyl(0.03, 0.03, 0.4, k * 0.61, 0.95, 0, C.steelDark, [Math.PI / 2, 0, 0], 14)]),
+  ...[-1, 1].map((k) => box(0.2, 0.34, 0.05, 0, 1.05, k * 0.235, C.strawberry, 0.03)), box(0.2, 0.05, 0.5, 0, 1.215, 0, C.strawberry, 0.02),
+];
+export const sheeterRoll = (): Part[] => [cyl(0.044, 0.044, 0.42, 0, 0, 0, C.steel, [Math.PI / 2, 0, 0], 20), ...[0, 1, 2].map((i) => slab(0.006, 0.09, 0.42, 0, 0, 0, C.steelDark, [0, 0, (i * Math.PI) / 3]))];
+export const sheeterWheel = (): Part[] => [ring(0.075, 0.012, 0, 0, 0, C.vanilla, undefined, undefined, 22), slab(0.14, 0.012, 0.012, 0, 0, 0, C.vanilla), slab(0.012, 0.14, 0.012, 0, 0, 0, C.vanilla), pill(0.013, 0.05, 0.075, 0, 0.035, C.woodDark, [Math.PI / 2, 0, 0])];
 
 export const prep = (): Part[] => [
-  box(3.0, 0.74, 0.9, 0, 0.43, 0, C.mint, 0.05), box(3.24, 0.1, 1.08, 0, 0.84, 0, C.woodLight, 0.045),
-  ...[-1, 1].flatMap((k) => [...drawers(2.9, 0, 0.455, 0.51, 0.2, 4, C.vanilla, C.copper), ...drawers(2.9, 0, 0.455, 0.12, 0.34, 4, C.vanilla, C.copper)].map((p) => ({ ...p, pos: [p.pos[0], p.pos[1], p.pos[2] * k] as const }))),
+  box(2.66, 0.74, 0.9, 0, 0.43, 0, C.mint, 0.05), box(2.9, 0.1, 1.08, 0, 0.84, 0, C.woodLight, 0.045),
+  ...[-1, 1].flatMap((k) => [...drawers(2.56, 0, 0.455, 0.51, 0.2, 4, C.vanilla, C.copper), ...drawers(2.56, 0, 0.455, 0.12, 0.34, 4, C.vanilla, C.copper)].map((p) => ({ ...p, pos: [p.pos[0], p.pos[1], p.pos[2] * k] as const }))),
 ];
 
+/** Two turntables, side by side. */
+export const TURNTABLES = [-0.62, 0.64];
 export const decor = (): Part[] => [
-  box(1.55, 0.72, 0.9, 0, 0.42, 0, C.pink, 0.05), box(1.75, 0.1, 1.08, 0, 0.83, 0, C.vanilla, 0.045),
-  ...drawers(1.45, 0, 0.455, 0.14, 0.52, 2, C.vanilla, C.copper),
-  cyl(0.14, 0.18, 0.05, 0, 0.905, 0.05, C.copper), cyl(0.04, 0.04, 0.08, 0, 0.95, 0.05, C.copper), cyl(0.36, 0.36, 0.03, 0, 1.0, 0.05, C.vanilla, undefined, 32),
-  ...jar(-0.62, 0.88, -0.28, '#ff8fb1', 0.15, 0.065), ...jar(-0.45, 0.88, -0.32, '#8fd3c0', 0.15, 0.065), ...jar(-0.28, 0.88, -0.35, '#ffd66e', 0.15, 0.065),
-  cone(0.07, 0.24, 0.62, 0.95, 0.2, C.vanilla, [Math.PI / 2, 0, 0.6], 12), cone(0.02, 0.06, 0.55, 0.95, 0.3, C.steel, [Math.PI / 2, 0, 0.6], 8),
-  cyl(0.1, 0.075, 0.09, 0.6, 0.925, -0.25, C.mint, undefined, 14), ball(0.05, 0.57, 0.98, -0.25, '#ee5a6f', undefined, undefined, 8), ball(0.05, 0.64, 0.98, -0.22, '#ee5a6f', undefined, undefined, 8), ball(0.05, 0.6, 0.99, -0.3, '#ee5a6f', undefined, undefined, 8),
+  box(2.4, 0.72, 0.9, 0, 0.42, 0, C.pink, 0.05), box(2.6, 0.1, 1.08, 0, 0.83, 0, C.vanilla, 0.045), ...drawers(2.3, 0, 0.455, 0.14, 0.52, 3, C.vanilla, C.copper),
+  ...TURNTABLES.flatMap((x) => [cyl(0.14, 0.18, 0.05, x, 0.905, 0.05, C.copper), cyl(0.04, 0.04, 0.08, x, 0.95, 0.05, C.copper), cyl(0.36, 0.36, 0.03, x, 1.0, 0.05, C.vanilla, undefined, 32)]),
+  ...jar(-1.16, 0.88, -0.28, '#ff8fb1', 0.15, 0.065), ...jar(-0.17, 0.88, -0.36, '#8fd3c0', 0.15, 0.065), ...jar(0.0, 0.88, -0.38, '#ffd66e', 0.15, 0.065), ...jar(0.17, 0.88, -0.36, '#c9b3ea', 0.15, 0.065),
+  cone(0.07, 0.24, 0.02, 0.95, 0.24, C.vanilla, [Math.PI / 2, 0, 0.6], 12), cone(0.02, 0.06, -0.05, 0.95, 0.34, C.steel, [Math.PI / 2, 0, 0.6], 8),
+  cyl(0.1, 0.075, 0.09, 1.17, 0.925, -0.25, C.mint, undefined, 14), ball(0.05, 1.14, 0.98, -0.25, '#ee5a6f', undefined, undefined, 8), ball(0.05, 1.21, 0.98, -0.22, '#ee5a6f', undefined, undefined, 8), ball(0.05, 1.17, 0.99, -0.3, '#ee5a6f', undefined, undefined, 8),
 ];
+
+/** The glass fridge for cakes. Its doors, lights and cakes are drawn on top. */
+export const CASE = { w: 1.7, shelf: [0.72, 1.19, 0.245], bottom: 0.25, top: 1.62, front: 0.385 };
+export const cakeFridge = (): Part[] => [
+  box(1.7, 0.2, 0.78, 0, 0.13, 0, C.mint, 0.04), slab(1.62, 0.06, 0.7, 0, 0.03, 0, C.cocoa), box(1.74, 0.2, 0.82, 0, 1.72, 0, C.mint, 0.05), slab(1.6, 0.012, 0.68, 0, 0.236, 0, C.vanilla), slab(1.6, 0.012, 0.68, 0, 1.612, 0, C.vanilla),
+  ...[-0.825, 0.825].flatMap((x) => [box(0.05, 1.42, 0.05, x, 0.93, -0.355, C.vanilla, 0.015), box(0.05, 1.42, 0.05, x, 0.93, 0.325, C.vanilla, 0.015)]),
+  ...[0.71, 1.18].flatMap((y) => [slab(1.6, 0.014, 0.6, 0, y - 0.007, -0.04, '#eef8fb'), slab(1.6, 0.03, 0.014, 0, y - 0.01, 0.262, C.vanilla), ...[-0.5, 0, 0.5].map((x) => slab(0.2, 0.045, 0.006, x, y - 0.012, 0.272, '#fff8ee'))]),
+  ...Array.from({ length: 9 }, (_, i) => slab(0.09, 0.014, 0.006, -0.6 + i * 0.15, 0.13, 0.392, C.mintDeep)),
+];
+/** One door, measured from its hinge; `k` is which way it reaches. */
+export const caseDoor = (k: 1 | -1): Part[] => [
+  ...[0.02, 0.785].map((x) => box(0.04, 1.36, 0.03, x * k, 0, 0, C.vanilla, 0.012)), ...[-0.665, 0.665].map((y) => box(0.8, 0.045, 0.03, 0.4 * k, y, 0, C.vanilla, 0.012)),
+  pill(0.014, 0.34, 0.735 * k, 0.02, 0.05, C.copper), ...[-0.15, 0.19].map((y) => pill(0.009, 0.03, 0.735 * k, y, 0.03, C.copper, [Math.PI / 2, 0, 0])),
+];
+/** Where cakes stand: eye level first. */
+export const CAKE_SPOTS = CASE.shelf.flatMap((y) => [-0.52, 0, 0.52].map((x) => ({ x, y, z: -0.05 })));
 
 /** Reading stand; faces -X, where the player stands. */
 export const recipeStand = (): Part[] => [
@@ -128,6 +188,9 @@ export const displayCase = (): Part[] => [
   ...[-2.16, 0, 2.16].flatMap((x) => [slab(0.04, 0.74, 0.04, x, 0.85, -0.35, C.copper), slab(0.04, 0.74, 0.04, x, 0.85, 0.35, C.copper)]),
   ...[-0.37, 0.37].map((z) => box(4.42, 0.06, 0.07, 0, 1.22, z, C.woodLight, 0.025)), ...[-2.175, 0, 2.175].map((x) => box(0.07, 0.06, 0.8, x, 1.22, 0, C.woodLight, 0.025)),
 ];
+/** Heat lamps along the top of the display case. */
+export const LAMPS = [-1.62, -0.54, 0.54, 1.62];
+export const heatLamps = (): Part[] => LAMPS.flatMap((x) => [cyl(0.012, 0.012, 0.06, x, 1.185, -0.08, C.copper, undefined, 8), custom(() => new THREE.CylinderGeometry(0.035, 0.12, 0.07, 22, 1, true), x, 1.135, -0.08, C.copper), custom(() => inside(new THREE.CylinderGeometry(0.033, 0.117, 0.07, 22, 1, true)), x, 1.134, -0.08, '#ffd9a0')]);
 /** Where trays sit inside the display case. */
 export const DISPLAY_SPOTS = [...[-1.62, -0.54, 0.54, 1.62].map((x) => ({ x, y: 0.855, z: -0.1 })), ...[-1.62, -0.54, 0.54, 1.62].map((x) => ({ x, y: 0.505, z: 0.05 }))];
 

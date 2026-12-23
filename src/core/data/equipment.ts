@@ -21,4 +21,5 @@ export const ovenOverbake = (level: number) => at([0.3, 0.22, 0.16, 0.11, 0.07],
 export const mixSpeed = (level: number) => at([1, 1.25, 1.55, 1.9, 2.4], level);
 export const storageGrams = (level: number) => at([9000, 14000, 20000, 28000, 40000], level);
 export const displaySlots = (level: number) => at([24, 34, 46, 60, 80], level);
-export const RACK_SLOTS = 3;
+/** Pieces in the cake fridge. It grows with the display case. */
+export const cakeSlots = (level: number) => at([18, 26, 36, 48, 64], level);

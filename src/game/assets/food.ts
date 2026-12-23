@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Category, Deco, Doneness, Frost, RecipeVersion } from '../../core/schema';
-import { inside, ball, box, custom, cyl, pill, ring, type Group, type Part } from './build';
+import { inside, ball, box, custom, cyl, pill, ring, slab, type Group, type Part } from './build';
 import { decoGroups, decorParts } from './decorModels';
 
 const mixHex = (a: string, b: string, t: number) => `#${new THREE.Color(a).lerp(new THREE.Color(b), t).getHexString()}`;
@@ -30,7 +30,7 @@ export const TOPPING_COLORS: Record<string, string> = {
   chocchip: '#5c3524', whitechoc: '#fff0cf', almond: '#e3b678', cashew: '#f0d5a0', rosepetal: '#f48aa6',
 };
 
-export const PIECES: Record<Category, number> = { cookie: 8, bread: 1, cake: 1, muffin: 6, tart: 6, pastry: 6, cupcake: 6, donut: 6, macaron: 8, brownie: 6, pie: 1, roll: 1, bun: 6 };
+export const PIECES: Record<Category, number> = { cookie: 8, bread: 1, cake: 1, muffin: 6, tart: 6, pastry: 6, cupcake: 6, donut: 6, macaron: 8, brownie: 6, pie: 1, roll: 1, bun: 6, fried: 6, waffle: 6, steamed: 6 };
 /** One big thing on a plate, rather than several on a tray. */
 export const isWhole = (c: Category) => PIECES[c] === 1;
 export const decoLimit = (c: Category) => (isWhole(c) ? 200 : 40);
@@ -43,7 +43,9 @@ export const PLAIN: Frost = { base: null, drip: null };
 
 /** One piece, or one whole cake or loaf, sitting on y = 0. Icing colours come from the decorating studio. */
 export function piece(r: RecipeVersion, state: Doneness | 'dough', frost: Frost = PLAIN, decorated = false): Part[] {
-  const c = crumbColor(r, state), raw = state === 'dough', burnt = state === 'burnt';
+  // Steam never browns anything.
+  const pale = r.category === 'steamed' && (state === 'perfect' || state === 'under' || state === 'dark');
+  const c = pale ? mixHex(crumbColor(r, 'dough'), '#fffaf0', state === 'dark' ? 0.1 : 0.45) : crumbColor(r, state), raw = state === 'dough', burnt = state === 'burnt';
   const dark = mixHex(c, '#8a532c', raw ? 0.08 : 0.32);
   const has = (id: string) => r.ingredients.some((l) => l.id === id);
   const bits = decorated ? [] : ['chocchip', 'whitechoc', 'almond', 'cashew', 'blueberry', 'strawberry', 'mango', 'rosepetal'].filter(has);
@@ -136,6 +138,42 @@ export function piece(r: RecipeVersion, state: Doneness | 'dough', frost: Frost 
       }
       dots(0.05, raw ? 0.09 : 0.128, 4);
       break;
+    case 'fried': {
+      const churro = has('cinnamon') || has('cocoa'), k = raw ? 0.72 : 1;
+      if (churro) {
+        // A ridged stick, bent a little, rolled in sugar.
+        for (const x of [-0.032, 0.032]) { out.push(pill(0.021 * k, 0.15, x, 0.024, 0, c, [Math.PI / 2, 0, x * 2])); for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI * 2; out.push(pill(0.008 * k, 0.155, x + Math.cos(a) * 0.017 * k, 0.024 + Math.sin(a) * 0.017 * k, 0, i % 2 ? dark : c, [Math.PI / 2, 0, x * 2])); } }
+        if (!raw && !ice) for (let i = 0; i < 16; i++) out.push(ball(0.0042, (i % 2 ? 1 : -1) * (0.03 + (i % 3) * 0.006), 0.047, -0.075 + i * 0.01, '#fffaf0', undefined, undefined, 5));
+      } else {
+        // Two strips pressed together down the middle, puffed at the ends.
+        for (const x of [-0.026, 0.026]) out.push(pill(0.028 * k, 0.12, x, 0.029 * k, 0, x < 0 ? c : mixHex(c, dark, 0.3), [Math.PI / 2, 0, 0]), ball(0.034 * k, x * 1.35, 0.034 * k, 0.07, c, undefined, undefined, 10), ball(0.034 * k, x * 1.35, 0.034 * k, -0.07, c, undefined, undefined, 10));
+        out.push(slab(0.006, 0.004, 0.13, 0, 0.05 * k, 0, dark));
+      }
+      if (ice) out.push(pill(0.03, 0.12, 0, 0.041, 0, ice, [Math.PI / 2, 0, 0]));
+      if (drip) out.push(...[-0.05, -0.02, 0.01, 0.04].map((z) => pill(0.005, 0.07, 0, 0.066, z, drip, [0, 0.5, Math.PI / 2])));
+      dots(0.04, 0.056, 4);
+      break;
+    }
+    case 'waffle': {
+      if (raw) { out.push(cyl(0.07, 0.076, 0.014, 0, 0.008, 0, c, undefined, 18)); break; }
+      out.push(box(0.152, 0.024, 0.152, 0, 0.014, 0, dark, 0.012));
+      for (let i = 0; i < 5; i++) { const o = -0.064 + i * 0.032; out.push(box(0.01, 0.018, 0.15, o, 0.031, 0, c, 0.004), box(0.15, 0.018, 0.01, 0, 0.0305, o, c, 0.004)); }
+      if (ice) out.push(ball(0.06, 0, 0.036, 0, ice, [1, 0.18, 1], undefined, 18));
+      else if (!decorated && !burnt) out.push(box(0.034, 0.012, 0.034, 0.012, 0.047, 0.006, '#ffe58a', 0.004, [0, 0.4, 0]), ...(has('honey') ? [ball(0.04, 0, 0.038, 0, '#f2ad3c', [1.3, 0.12, 1], undefined, 14)] : []));
+      if (drip) out.push(...[-0.045, -0.015, 0.015, 0.045].map((x) => pill(0.0045, 0.11, x, 0.044, 0, drip, [Math.PI / 2, 0, 0.5])));
+      dots(0.05, 0.044, 4);
+      break;
+    }
+    case 'steamed': {
+      out.push(cyl(0.07, 0.07, 0.004, 0, 0.002, 0, '#fffaf0', undefined, 16), ball(0.084, 0, raw ? 0.038 : 0.05, 0, ice ?? c, [1, raw ? 0.55 : 0.74, 1], undefined, 20));
+      const top = raw ? 0.082 : 0.108;
+      // Pleats gathered at the top.
+      for (let i = 0; i < 9; i++) { const a = (i / 9) * Math.PI * 2; out.push(pill(0.0055, 0.034, Math.cos(a) * 0.03, top - 0.009, Math.sin(a) * 0.03, mixHex(ice ?? c, '#c9a882', 0.22), [Math.sin(a) * 1.1, 0, -Math.cos(a) * 1.1])); }
+      if (!raw && !decorated) out.push(ball(0.012, 0, top + 0.002, 0, has('cocoa') ? '#5c3524' : has('pandan') ? '#8cc46f' : '#ffc94d', [1, 0.6, 1], undefined, 10));
+      if (drip) out.push(...drips(0.045, 0.1, drip, 8, 0.007), ball(0.046, 0, 0.094, 0, drip, [1, 0.4, 1], undefined, 14));
+      dots(0.045, 0.1, 4);
+      break;
+    }
   }
   return out;
 }

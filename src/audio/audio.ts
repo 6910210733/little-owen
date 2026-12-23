@@ -1,7 +1,7 @@
 import { useSettings } from '../store/settings';
 
 /** Every sound is synthesised here, so there are no audio files to license or load. */
-export type Sfx = 'tap' | 'open' | 'close' | 'pour' | 'mix' | 'good' | 'great' | 'bad' | 'ding' | 'coin' | 'step' | 'jump' | 'pick' | 'put' | 'bell' | 'splat' | 'sparkle' | 'alarm' | 'doorbell' | 'tick' | 'ovenopen' | 'ovenshut';
+export type Sfx = 'tap' | 'open' | 'close' | 'pour' | 'mix' | 'good' | 'great' | 'bad' | 'ding' | 'coin' | 'step' | 'jump' | 'pick' | 'put' | 'bell' | 'splat' | 'sparkle' | 'alarm' | 'doorbell' | 'tick' | 'ovenopen' | 'ovenshut' | 'sizzle' | 'motor' | 'fridge';
 
 let ctx: AudioContext | null = null;
 let master: GainNode, musicBus: GainNode, sfxBus: GainNode;
@@ -80,6 +80,9 @@ export function sfx(id: Sfx, loud = 1) {
     case 'bell': tone(1319, 0.8, { vol: 0.13 }); tone(1047, 1, { vol: 0.11, at: 0.14 }); break;
     case 'tick': tone(1900, 0.03, { vol: 0.07, type: 'triangle', to: 1300 }); noise(0.02, 3200, 0.05); break;
     case 'ovenopen': noise(0.22, 520, 0.11, 0, 0.9); tone(170, 0.24, { vol: 0.1, to: 95 }); tone(120, 0.12, { vol: 0.16, at: 0.24, to: 70 }); break;
+    case 'sizzle': for (let i = 0; i < 7; i++) noise(0.16, 4200 + Math.random() * 2600, 0.05 * (1 - i / 9), i * 0.09, 0.6); break;
+    case 'motor': tone(96, 0.9, { vol: 0.09, to: 150 }); noise(0.7, 420, 0.06, 0.08, 1.2); break;
+    case 'fridge': noise(0.16, 900, 0.09, 0, 0.7); tone(320, 0.12, { vol: 0.07, to: 210 }); break;
     case 'ovenshut': noise(0.13, 700, 0.09, 0, 0.9); tone(150, 0.16, { vol: 0.2, at: 0.13, to: 62 }); noise(0.05, 1500, 0.09, 0.13); break;
     case 'splat': noise(0.08, 500, 0.16, 0, 0.8); tone(240, 0.07, { vol: 0.12, to: 150 }); break;
     case 'sparkle': [1319, 1568, 2093, 2637].forEach((f, i) => tone(f, 0.22, { vol: 0.07, at: i * 0.05 })); break;

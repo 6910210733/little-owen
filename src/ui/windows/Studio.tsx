@@ -6,7 +6,7 @@ import type { Deco } from '../../core/schema';
 import { sfx } from '../../audio/audio';
 import { decoLimit } from '../../game/assets/food';
 import { buildCam } from '../../game/build';
-import { DECOR_SPOT } from '../../game/layout';
+import { DECOR_SPOTS } from '../../game/layout';
 import { rt } from '../../game/runtime';
 import { studioTint, useStudio } from '../../game/studio';
 import { pickName, useT, type Key } from '../../i18n';
@@ -24,11 +24,15 @@ export function StudioWindow({ win }: { win: Win }) {
   const [group, setGroup] = useState<DecorGroup | 'ice'>('cream');
   const w = s.work.find((x) => x.id === win.workId);
   const v = w && versionOf(s.recipes.find((r) => r.id === w.recipeId)!, w.v);
+  const spot = w?.loc.startsWith('decor') ? Number(w.loc.split(':')[1]) : 0;
   useEffect(() => {
     if (!w || !v) return;
-    rt.activity = 'decorate'; rt.workAt = { x: DECOR_SPOT.x, z: DECOR_SPOT.z - 1.05, face: 0, y: 0.5 }; rt.turntable = 0; buildCam.studioPitch = 0.66;
-    useStudio.setState({ workId: w.id, deco: w.deco, frost: w.frost, erase: false, strokes: [], limit: decoLimit(v.category), tool: 'whip', color: null, size: 1, spin: 0 });
-    return () => { rt.activity = null; rt.workAt = null; };
+    const at = DECOR_SPOTS[spot]!;
+    // This turntable is yours until you're done.
+    run('claimSpot', { kind: 'decor', spot });
+    rt.activity = 'decorate'; rt.workAt = { x: at.x, z: at.z - 1.05, face: 0, y: 0.5 }; rt.turntable = 0; buildCam.studioPitch = 0.66;
+    useStudio.setState({ spot, workId: w.id, deco: w.deco, frost: w.frost, erase: false, strokes: [], limit: decoLimit(v.category), tool: 'whip', color: null, size: 1, spin: 0 });
+    return () => { rt.activity = null; rt.workAt = null; run('releaseSpot', {}); };
   }, [w?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!w || !v) return null;
   const score = decorationScore(st.deco, st.frost), item = decorItem(st.tool);
@@ -36,7 +40,7 @@ export function StudioWindow({ win }: { win: Win }) {
   const scatter = () => {
     // A quick handful over the top, for when you just want it to look fun.
     const n = Math.min(14, st.limit - st.deco.length), whole = st.limit > 60, r = v.category === 'cake' ? 0.17 : v.category === 'pie' ? 0.16 : whole ? 0.06 : 0.045;
-    const top = v.category === 'cake' ? 0.216 : v.category === 'pie' ? 0.092 : v.category === 'bread' ? 0.285 : v.category === 'roll' ? 0.218 : v.category === 'brownie' ? 0.068 : v.category === 'donut' ? 0.082 : v.category === 'cupcake' ? 0.15 : v.category === 'macaron' ? 0.088 : v.category === 'cookie' ? 0.05 : v.category === 'tart' ? 0.062 : v.category === 'pastry' ? 0.1 : 0.13;
+    const top = v.category === 'cake' ? 0.216 : v.category === 'pie' ? 0.092 : v.category === 'bread' ? 0.285 : v.category === 'roll' ? 0.218 : v.category === 'brownie' ? 0.068 : v.category === 'donut' ? 0.082 : v.category === 'cupcake' ? 0.15 : v.category === 'macaron' ? 0.088 : v.category === 'cookie' ? 0.05 : v.category === 'tart' ? 0.062 : v.category === 'pastry' ? 0.1 : v.category === 'waffle' ? 0.041 : v.category === 'fried' ? 0.058 : v.category === 'steamed' ? 0.1 : 0.13;
     const c = studioTint(st), more: Deco[] = Array.from({ length: n }, (_, i) => { const a = i * 2.4 + Math.random(), d = r * Math.sqrt((i + 0.5) / n), long = v.category === 'bread' || v.category === 'roll' ? 2.6 : 1, x = v.category === 'donut' ? Math.cos(a) * 0.062 : Math.cos(a) * d * long, z = v.category === 'donut' ? Math.sin(a) * 0.062 : Math.sin(a) * d; return { id: st.tool, p: [x, top, z], n: [0, 1, 0], r: Math.random() * 6 - 3, s: st.size, ...(c ? { c } : {}) }; });
     sfx('sparkle');
     useStudio.setState({ deco: [...st.deco, ...more], strokes: [...st.strokes, n] });

@@ -53,7 +53,8 @@ function wire(r: Room, h: Hooks) {
     // What you did yourself has already been shown.
     if (!mine) m.ev.filter((e) => !personal(e)).forEach(h.event);
   });
-  on('no', (m) => { pending = pending.filter((c) => c.seq !== m.ack); rebuild(); h.refused(m.code, m.detail); });
+  // Two people reaching for the same spot: the slower one is simply moved along to the next.
+  on('no', (m) => { const lost = pending.find((c) => c.seq === m.ack); pending = pending.filter((c) => c.seq !== m.ack); rebuild(); if (!lost || !['claimSpot', 'releaseSpot'].includes(lost.n)) h.refused(m.code, m.detail); });
   on('players', (list) => {
     const { me } = useNet.getState();
     for (const p of list) if (p.id !== me && !rt.others.has(p.id)) rt.others.set(p.id, { id: p.id, name: p.name, look: p.look, x: 0.6, y: 0, z: -1, heading: 0, anim: 'idle', speed: 0, tx: 0.6, ty: 0, tz: -1, th: 0 });

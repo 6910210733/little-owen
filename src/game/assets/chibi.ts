@@ -5,7 +5,7 @@ import { backParts, clipParts, COVERS, earParts, faceMarks, footParts, glassesPa
 
 export type Face = 'normal' | 'blink' | 'happy' | 'sad' | 'wow' | 'love' | 'angry';
 const FACES: Face[] = ['normal', 'blink', 'happy', 'sad', 'wow', 'love', 'angry'];
-export interface ChibiGeometry { head: THREE.BufferGeometry; faces: Record<Face, THREE.BufferGeometry>; torso: THREE.BufferGeometry; arm: THREE.BufferGeometry; leg: THREE.BufferGeometry }
+export interface ChibiGeometry { head: THREE.BufferGeometry; faces: Record<Face, THREE.BufferGeometry>; torso: THREE.BufferGeometry; arm: THREE.BufferGeometry; /** Below the elbow, hung from it. */ fore: THREE.BufferGeometry; leg: THREE.BufferGeometry }
 
 const heartShape = () => { const s = new THREE.Shape(), r = 0.05; s.moveTo(0, -r * 0.9); s.bezierCurveTo(-r * 1.5, 0, -r * 0.9, r * 1.15, 0, r * 0.45); s.bezierCurveTo(r * 0.9, r * 1.15, r * 1.5, 0, 0, -r * 0.9); return new THREE.ExtrudeGeometry(s, { depth: 0.012, bevelEnabled: true, bevelSize: 0.004, bevelThickness: 0.004, bevelSegments: 2, curveSegments: 8 }); };
 
@@ -60,6 +60,8 @@ function squareUp(g: THREE.BufferGeometry): THREE.BufferGeometry {
 }
 /** Skirts and robes keep their shape on anyone. */
 const FLOWING = ['dress', 'tutu', 'raincoat', 'kimono'];
+/** How far down the arm the elbow is. */
+export const ELBOW = 0.115;
 /** How far out the arms and legs sit. */
 export const reach = (l: Look) => (l.body === 'boy' ? { arm: 0.165, leg: 0.082 } : { arm: 0.15, leg: 0.095 });
 
@@ -80,12 +82,13 @@ export function chibiGeometry(l: Look): ChibiGeometry {
     ]),
     faces: Object.fromEntries(FACES.map((f) => [f, build(face(f, l))])) as Record<Face, THREE.BufferGeometry>,
     torso: shape(build([...hipParts(l), ...top.body, cyl(0.055, 0.06, 0.08, 0, 0.4, 0, l.skin, undefined, 12), ...apron, ...neckParts(l.neck, l.neckColor), ...backParts(l.back, l.backColor)])),
-    arm: build([pill(0.05, 0.09, 0, -0.06, 0, top.sleeve), pill(0.038, 0.09, 0, -0.16, 0, l.skin), ball(0.047, 0, -0.235, 0, l.skin, undefined, undefined, 12), ...handParts(l.hands, l.handsColor)]),
+    arm: build([pill(0.05, 0.07, 0, -0.05, 0, top.sleeve), ball(0.0385, 0, -ELBOW, 0, l.skin, undefined, undefined, 10)]),
+    fore: build([pill(0.038, 0.07, 0, -0.05, 0, l.skin), ball(0.047, 0, ELBOW - 0.235, 0, l.skin, undefined, undefined, 12), ...handParts(l.hands, l.handsColor).map((p) => ({ ...p, pos: [p.pos[0], p.pos[1] + ELBOW, p.pos[2]] as const }))]),
     leg: build([pill(0.055, 0.1, 0, -0.08, 0, l.skin), ...legParts(l), ...footParts(l)]),
   };
   cache.set(key, g);
   // Trying on clothes makes a lot of these. The oldest are let go; anything still on screen is simply uploaded again.
-  if (cache.size > KEEP) { const [old, geo] = cache.entries().next().value!; cache.delete(old); [geo.head, geo.torso, geo.arm, geo.leg, ...Object.values(geo.faces)].forEach((x) => x.dispose()); }
+  if (cache.size > KEEP) { const [old, geo] = cache.entries().next().value!; cache.delete(old); [geo.head, geo.torso, geo.arm, geo.fore, geo.leg, ...Object.values(geo.faces)].forEach((x) => x.dispose()); }
   return g;
 }
 
@@ -94,6 +97,6 @@ export function standing(l: Look, mood: Face = 'normal'): { geo: THREE.BufferGeo
   const g = chibiGeometry(l), h = 0.23, { arm, leg } = reach(l);
   return [
     { geo: g.leg, at: [leg, h + 0.02, 0] }, { geo: g.leg, at: [-leg, h + 0.02, 0] }, { geo: g.torso, at: [0, h, 0] },
-    { geo: g.arm, at: [arm + 0.02, h + 0.335, 0] }, { geo: g.arm, at: [-arm - 0.02, h + 0.335, 0] }, { geo: g.head, at: [0, h + 0.4, 0] }, { geo: g.faces[mood], at: [0, h + 0.4, 0] },
+    ...[arm + 0.02, -arm - 0.02].flatMap((x): { geo: THREE.BufferGeometry; at: [number, number, number] }[] => [{ geo: g.arm, at: [x, h + 0.335, 0] }, { geo: g.fore, at: [x, h + 0.335 - ELBOW, 0] }]), { geo: g.head, at: [0, h + 0.4, 0] }, { geo: g.faces[mood], at: [0, h + 0.4, 0] },
   ];
 }

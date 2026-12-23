@@ -2,13 +2,14 @@ import { enablePatches, produce, produceWithPatches, type Draft, type Patch } fr
 import { CATEGORIES, seedRecipes } from './data/recipes';
 import { ingredient } from './data/ingredients';
 import { customer, TYPES } from './data/customers';
-import { displaySlots, EQUIPMENT, ovenSlots, RACK_SLOTS, storageGrams } from './data/equipment';
+import { cakeSlots, displaySlots, EQUIPMENT, mixSpeed, ovenSlots, storageGrams } from './data/equipment';
+import { caseOf, cookerOf, HELPERS, helperScore, isCooker, isHelper, MACHINE_SLOTS, type CaseId, type HelperId, type MachineId } from './data/machines';
 import { addHeat, batchSize, computeQuality, decorationScore, heatNeeded, mixture } from './baking';
 import { DIFFICULTY, EXPAND_COST, MAX_PLAYERS, pressure, SHOP_LEVELS } from './data/difficulty';
 import { decorItem, MAX_DECO } from './data/decor';
 import { FURNITURE_BY_ID } from './data/furniture';
 import { defaultShop, starterFurniture } from './data/shop';
-import { placeProblem, PREP_SPOTS, roomOf } from './layout';
+import { DECOR_SPOTS, placeProblem, PREP_SPOTS, roomOf } from './layout';
 import { fairPrice, latest, validateRecipe, versionOf } from './recipe';
 import { lineTotal, marketOffers } from './market';
 import { clamp, hash, rng } from './rng';
@@ -19,9 +20,8 @@ import { SAVE_VERSION, SHOP_NAME_MAX } from './schema';
 
 export const OPEN_AT = 9 * 60;
 export const CLOSE_AT = 17 * 60;
-export const COOL_MINUTES = 8;
-export const MAX_ACTIVE_WORK = 9;
-/** Oven and cooling minutes that pass for each minute on the shop clock. */
+export const MAX_ACTIVE_WORK = 16;
+/** Machine minutes that pass for each minute on the shop clock. */
 export const BAKE_PACE = 0.6;
 /** Who is asking. Playing alone you are always the host. */
 export const HOST = 'host';
@@ -36,7 +36,7 @@ export type GameEvent =
   | { type: 'joined'; name: string }
   | { type: 'left'; name: string }
   | { type: 'oven_burning'; workId: string }
-  | { type: 'cooled'; workId: string }
+  | { type: 'machine_done'; workId: string }
   | { type: 'expired'; ids: string[] }
   | { type: 'stale'; count: number }
   | { type: 'gift' }
@@ -123,7 +123,10 @@ export const stageOf = (s: Pick<GameState, 'recipes'>, w: Pick<Work, 'recipeId' 
 };
 export const handsOf = (actor: string) => `hands:${actor}`;
 export const inHands = (s: Pick<GameState, 'work'>, actor: string = HOST) => s.work.find((w) => w.loc === handsOf(actor));
-export const displayCount = (s: Pick<GameState, 'display'>) => s.display.reduce((n, p) => n + p.qty, 0);
+/** Which case a product is sold from. */
+export const caseFor = (s: Pick<GameState, 'recipes'>, p: { recipeId: string; v: number }): CaseId => caseOf(versionOf(s.recipes.find((r) => r.id === p.recipeId)!, p.v).category);
+export const displayCount = (s: Pick<GameState, 'display' | 'recipes'>, where: CaseId) => s.display.reduce((n, p) => (caseFor(s, p) === where ? n + p.qty : n), 0);
+export const caseRoom = (s: Pick<GameState, 'equipment'>, where: CaseId) => (where === 'cakes' ? cakeSlots : displaySlots)(s.equipment.display);
 export const available = (s: Pick<GameState, 'display'>, recipeId: string) =>
   s.display.reduce((n, p) => (p.recipeId === recipeId ? n + p.qty : n), 0);
 
@@ -132,6 +135,22 @@ export const workHeatNeed = (s: Pick<GameState, 'recipes'>, w: Work) => {
   return heatNeeded(v.category, mixture(toLines(w.measured)).water);
 };
 const freeSlot = (d: D, kind: string, n: number) => { for (let i = 0; i < n; i++) if (!d.work.some((x) => x.loc === `${kind}:${i}`)) return `${kind}:${i}`; return null; };
+/** Somebody else is standing there working, whether or not there's a bowl on it yet. */
+export const claimedBy = (s: Pick<GameState, 'claims'>, spot: string, not?: string) => Object.keys(s.claims).find((who) => who !== not && s.claims[who] === spot);
+/** A place to work: the one asked for if it's free, or the first that is. */
+function freeSpot(d: D, kind: 'prep' | 'decor', actor: string, wish?: number): string {
+  const n = (kind === 'prep' ? PREP_SPOTS : DECOR_SPOTS).length, ok = (i: number) => !d.work.some((w) => w.loc === `${kind}:${i}`) && !claimedBy(d, `${kind}:${i}`, actor);
+  if (wish !== undefined) { need(Number.isInteger(wish) && wish >= 0 && wish < n && ok(wish), 'table_busy'); return `${kind}:${wish}`; }
+  for (let i = 0; i < n; i++) if (ok(i)) return `${kind}:${i}`;
+  throw new RuleError('table_busy');
+}
+/** Machine minutes until the steps it does are just right. */
+export function helperNeed(s: Pick<GameState, 'recipes' | 'equipment'>, w: Pick<Work, 'recipeId' | 'v' | 'stageIdx' | 'loc'>, at = w.loc.split(':')[0] as HelperId): number {
+  const rule = HELPERS[at], stages = versionOf(s.recipes.find((r) => r.id === w.recipeId)!, w.v).stages;
+  let n = 0;
+  for (let i = w.stageIdx; i < stages.length && rule.stages.includes(stages[i]!); i++) n += rule.minutes[stages[i]!] ?? 0;
+  return n / mixSpeed(s.equipment.mixer);
+}
 const toLines = (m: Record<string, number>): RecipeLine[] => Object.entries(m).filter(([, q]) => q > 0).map(([id, qty]) => ({ id, qty }));
 
 function advance(d: D, w: Draft<Work>, emit: Emit) {
@@ -148,7 +167,6 @@ function finish(d: D, w: Draft<Work>, emit: Emit) {
   const q = computeQuality({
     recipe: v, measured: toLines(w.measured), ingredientQuality: w.lotQuality, scores: w.scores,
     heat: w.heat, avgTemp: w.bakeMin > 0 ? w.tempMin / w.bakeMin : 0,
-    coolRatio: v.stages.includes('cool') ? clamp(w.coolMin / COOL_MINUTES) : 0,
     skill: Math.floor(xp / 3), equipment: d.equipment.oven,
     // The one modelled bit of luck: 1 bake in 12, fixed by the bakery's seed and the bake's id.
     lucky: rng(`${d.seed}:lucky:${w.id}`)() < 1 / 12,
@@ -169,6 +187,10 @@ function finish(d: D, w: Draft<Work>, emit: Emit) {
   }
   emit({ type: 'finished', workId: w.id });
 }
+
+/** Bakes that were only waiting to cool in an old save are simply done. */
+export const finishLoaded = (s: GameState): GameState => (s.work.some((w) => stageOf(s, w) === 'done' && !w.result)
+  ? produce(s, (d) => { for (const w of d.work) if (stageOf(d, w) === 'done' && !w.result) finish(d, w, () => undefined); }) : s);
 
 export const isActive = (o: Pick<Order, 'status'>) => !['served', 'completed', 'cancelled'].includes(o.status);
 
@@ -280,12 +302,21 @@ const commands = {
   signature(d: D, a: { id: string }) { need(getRecipe(d, a.id).unlocked, 'locked'); d.signature = d.signature === a.id ? null : a.id; },
 
   // ---- baking ----
-  startWork(d: D, a: { recipeId: string; measured: Record<string, number> }, _emit: Emit, actor: string) {
+  /** Take a place at a table, so nobody else sets up on top of you. */
+  claimSpot(d: D, a: { kind: 'prep' | 'decor'; spot: number }, _emit: Emit, actor: string) {
+    const at = `${a.kind}:${a.spot}`;
+    need(Number.isInteger(a.spot) && a.spot >= 0 && a.spot < (a.kind === 'prep' ? PREP_SPOTS : DECOR_SPOTS).length, 'table_busy');
+    need(!claimedBy(d, at, actor), 'table_busy');
+    d.claims[actor] = at;
+  },
+  releaseSpot(d: D, _a: Record<string, never>, _emit: Emit, actor: string) { delete d.claims[actor]; },
+  startWork(d: D, a: { recipeId: string; measured: Record<string, number>; spot?: number | undefined; /** Chosen by the cook, so their screen and the server call the bowl the same thing. */ tag?: string | undefined }, _emit: Emit, actor: string) {
     const r = getRecipe(d, a.recipeId);
     need(r.unlocked, 'locked');
     need(d.work.length < MAX_ACTIVE_WORK, 'kitchen_full');
-    const spot = freeSlot(d, 'prep', PREP_SPOTS.length);
-    need(spot, 'table_busy');
+    const spot = freeSpot(d, 'prep', actor, a.spot);
+    const id = a.tag ? `w-${a.tag}` : nextId(d, 'w');
+    need(!d.work.some((w) => w.id === id), 'duplicate_transaction');
     const v = latest(r);
     const measured: Record<string, number> = {};
     for (const l of v.ingredients) {
@@ -300,15 +331,15 @@ const commands = {
     for (const l of [...lines, ...v.toppings]) all.set(l.id, (all.get(l.id) ?? 0) + l.qty);
     const lotQuality = takeStock(d, [...all].map(([id, qty]) => ({ id, qty })));
     d.work.push({
-      id: nextId(d, 'w'), recipeId: r.id, v: v.v, measured, lotQuality, stageIdx: 1, scores: {},
-      bakeMin: 0, heat: 0, tempMin: 0, coolMin: 0, deco: [], frost: { base: null, drip: null }, loc: spot, by: actor, result: null, qty: 0,
+      id, recipeId: r.id, v: v.v, measured, lotQuality, stageIdx: 1, scores: {},
+      bakeMin: 0, heat: 0, tempMin: 0, runMin: 0, deco: [], frost: { base: null, drip: null }, loc: spot, by: actor, result: null, qty: 0,
     });
     refreshOrders(d);
   },
   completeStage(d: D, a: { workId: string; stage: 'mix' | 'knead' | 'shape'; score: number }, emit: Emit, actor: string) {
     const w = getWork(d, a.workId);
     need(stageOf(d, w) === a.stage, 'wrong_stage');
-    need(w.loc.startsWith('prep'), 'wrong_place');
+    need(w.loc.startsWith('prep') && !claimedBy(d, w.loc, actor), 'wrong_place');
     w.scores[a.stage] = clamp(a.score);
     advance(d, w, emit);
     const next = stageOf(d, w);
@@ -318,7 +349,7 @@ const commands = {
     const w = getWork(d, a.workId);
     const stage = stageOf(d, w);
     need(stage === 'decorate' || stage === 'done', 'wrong_stage');
-    need(w.loc === 'decor', 'wrong_place');
+    need(w.loc.startsWith('decor') && !claimedBy(d, w.loc, actor), 'wrong_place');
     need(a.deco.length <= MAX_DECO && a.deco.every((x) => decorItem(x.id) && x.p.every((v) => Math.abs(v) <= 0.8)), 'bad_decoration');
     w.deco = a.deco;
     w.frost = a.frost;
@@ -328,38 +359,56 @@ const commands = {
     else finish(d, w, emit);
     if (!inHands(d, actor)) w.loc = handsOf(actor);
   },
-  moveWork(d: D, a: { workId: string; to: 'hands' | 'oven' | 'rack' | 'decor' | 'prep' }, emit: Emit, actor: string) {
+  /** Sell it as it is, without decorating. */
+  leavePlain(d: D, a: { workId: string }, emit: Emit, actor: string) {
+    const w = getWork(d, a.workId);
+    need(w.loc === handsOf(actor), 'wrong_place');
+    need(stageOf(d, w) === 'decorate', 'wrong_stage');
+    w.scores.decorate = decorationScore(w.deco, w.frost);
+    advance(d, w, emit);
+  },
+  moveWork(d: D, a: { workId: string; to: 'hands' | 'decor' | 'prep' | MachineId; spot?: number | undefined }, emit: Emit, actor: string) {
     const w = getWork(d, a.workId);
     const stage = stageOf(d, w);
     if (a.to === 'hands') {
       need(!w.loc.startsWith('hands'), 'someone_has_it');
+      need(!claimedBy(d, w.loc, actor), 'someone_has_it');
       need(!inHands(d, actor), 'hands_full');
       const from = w.loc;
+      if (isHelper(from)) {
+        const ratio = w.runMin / helperNeed(d as GameState, w as Work);
+        need(ratio >= 0.5, 'still_running');
+        const kind = from.split(':')[0] as HelperId;
+        w.loc = handsOf(actor);
+        for (let st = stageOf(d, w); HELPERS[kind].stages.includes(st as Stage); st = stageOf(d, w)) { w.scores[st as 'mix' | 'knead' | 'shape'] = helperScore(ratio); advance(d, w, emit); }
+        w.runMin = 0;
+        return;
+      }
       w.loc = handsOf(actor);
-      if ((from.startsWith('oven') && stage === 'bake') || (from.startsWith('rack') && stage === 'cool')) advance(d, w, emit);
+      if (isCooker(from) && stage === 'bake') advance(d, w, emit);
       return;
     }
-    need(w.loc === handsOf(actor), 'wrong_place');
-    if (a.to === 'oven') {
-      need(stage === 'bake', stage === 'done' ? 'already_done' : 'not_ready_for_oven');
-      const slot = freeSlot(d, 'oven', ovenSlots(d.equipment.oven));
-      need(slot, 'oven_full');
-      // An empty oven is set to what the recipe asks for. It can be changed at any time.
-      if (!d.work.some((x) => x.loc.startsWith('oven'))) d.ovenTemp = Math.round(clamp(versionOf(getRecipe(d, w.recipeId), w.v).temp, 100, 260) / 5) * 5;
+    // A bowl can go straight from the table to a machine. Anything else is carried there.
+    const mine = w.loc === handsOf(actor), bench = w.loc.startsWith('prep') && !claimedBy(d, w.loc, actor);
+    need(mine || (bench && (a.to === 'mixer' || a.to === 'sheeter')), 'wrong_place');
+    if (a.to === 'mixer' || a.to === 'sheeter') {
+      need(HELPERS[a.to].stages.includes(stage as Stage), 'wrong_machine');
+      const slot = freeSlot(d, a.to, 1);
+      need(slot, 'machine_busy');
       w.loc = slot;
-    } else if (a.to === 'rack') {
-      need(stage === 'cool', 'no_cooling_needed');
-      const slot = freeSlot(d, 'rack', RACK_SLOTS);
-      need(slot, 'rack_full');
-      w.loc = slot;
-    } else if (a.to === 'prep') {
-      const slot = freeSlot(d, 'prep', PREP_SPOTS.length);
-      need(slot, 'table_busy');
-      w.loc = slot;
+      w.runMin = 0;
+    } else if (a.to === 'prep' || a.to === 'decor') {
+      if (a.to === 'decor') need(stage === 'decorate' || stage === 'done', 'no_decorating_needed');
+      w.loc = freeSpot(d, a.to, actor, a.spot);
     } else {
-      need(!d.work.some((x) => x.loc === 'decor'), 'table_busy');
-      need(stage === 'decorate' || stage === 'done', 'no_decorating_needed');
-      w.loc = 'decor';
+      need(stage === 'bake', stage === 'done' ? 'already_done' : 'not_ready_for_oven');
+      const v = versionOf(getRecipe(d, w.recipeId), w.v);
+      need(cookerOf(v.category) === a.to, 'wrong_machine');
+      const slot = freeSlot(d, a.to, a.to === 'oven' ? ovenSlots(d.equipment.oven) : MACHINE_SLOTS);
+      need(slot, a.to === 'oven' ? 'oven_full' : 'machine_busy');
+      // An empty oven is set to what the recipe asks for. It can be changed at any time.
+      if (a.to === 'oven' && !d.work.some((x) => x.loc.startsWith('oven'))) d.ovenTemp = Math.round(clamp(v.temp, 100, 260) / 5) * 5;
+      w.loc = slot;
     }
   },
   discardWork(d: D, a: { workId: string }) {
@@ -378,7 +427,8 @@ const commands = {
     need(w.result && w.qty > 0, 'not_finished');
     need(w.loc === handsOf(actor), 'wrong_place');
     need(Number.isInteger(a.price) && a.price >= 1 && a.price <= 999, 'bad_price');
-    need(displayCount(d) + w.qty <= displaySlots(d.equipment.display), 'display_full');
+    const where = caseFor(d as GameState, w);
+    need(displayCount(d as GameState, where) + w.qty <= caseRoom(d, where), where === 'cakes' ? 'cakes_full' : 'display_full');
     d.display.push({ id: nextId(d, 'p'), recipeId: w.recipeId, v: w.v, qty: w.qty, price: a.price, quality: w.result, madeDay: d.day, deco: w.deco, frost: w.frost });
     d.work = d.work.filter((x) => x.id !== w.id);
     refreshOrders(d);
@@ -441,10 +491,11 @@ const commands = {
         const n = Math.min(left, p.qty);
         if (!n) continue;
         const v = versionOf(getRecipe(d, p.recipeId), p.v);
-        const stale = (d.day - p.madeDay) * 9;
+        // The lamps keep today's bakes warm, and the fridge keeps cakes fresh for longer.
+        const cold = caseOf(v.category) === 'cakes', age = d.day - p.madeDay, stale = age * (cold ? 3 : 7) - (!cold && age === 0 ? 3 : 0);
         paid += n * p.price;
         fair += n * fairPrice(v, p.quality.overall);
-        quality += n * Math.max(1, p.quality.overall - stale);
+        quality += n * clamp(p.quality.overall - stale, 1, 100);
         pieces += n;
         notes.push(...p.quality.notes);
         item.v = p.v;
@@ -511,26 +562,28 @@ const commands = {
       emit({ type: 'gift' });
     }
   },
-  /** Moves time on. Ovens and cooling always run; the shop clock and customers' patience only while open. */
+  /** Moves time on. Ovens and machines always run; the shop clock and customers' patience only while open. */
   tick(d: D, a: { minutes: number }, emit: Emit) {
     need(a.minutes > 0 && a.minutes <= 5, 'bad_time');
     const baking = a.minutes * BAKE_PACE, burn = pressure(d).burn;
     for (const w of d.work) {
-      if (w.loc.startsWith('oven')) {
+      if (isCooker(w.loc)) {
         const v = versionOf(getRecipe(d, w.recipeId), w.v);
+        // The oven is set by hand. The other machines hold the heat the recipe asks for.
+        const temp = w.loc.startsWith('oven') ? d.ovenTemp : v.temp;
         const target = workHeatNeed(d as GameState, w as Work);
         const before = w.heat / target;
-        w.heat = addHeat(w.heat, target, v.category, d.ovenTemp, baking, d.equipment.oven, burn);
+        w.heat = addHeat(w.heat, target, v.category, temp, baking, d.equipment.oven, burn);
         w.bakeMin += baking;
-        w.tempMin += baking * d.ovenTemp;
+        w.tempMin += baking * temp;
         const after = w.heat / target;
         if (before < 0.8 && after >= 0.8 && after < 0.98) emit({ type: 'oven_soon', workId: w.id });
         if (before < 0.98 && after >= 0.98) emit({ type: 'oven_done', workId: w.id });
         if (before < 1.22 && after >= 1.22) emit({ type: 'oven_burning', workId: w.id });
-      } else if (w.loc.startsWith('rack')) {
-        const before = w.coolMin;
-        w.coolMin = Math.min(COOL_MINUTES, w.coolMin + baking);
-        if (before < COOL_MINUTES && w.coolMin >= COOL_MINUTES) emit({ type: 'cooled', workId: w.id });
+      } else if (isHelper(w.loc)) {
+        const target = helperNeed(d as GameState, w as Work), before = w.runMin;
+        w.runMin = Math.min(target * 4, w.runMin + baking);
+        if (before < target && w.runMin >= target) emit({ type: 'machine_done', workId: w.id });
       }
     }
     if (d.phase === 'open' || d.phase === 'closing') {
@@ -596,6 +649,7 @@ const commands = {
   setCrew(d: D, a: { crew: number }) { d.crew = clamp(Math.round(a.crew), 1, MAX_PLAYERS); },
   /** Server only: someone left, so what they carried goes to a table, the host, or the bin. */
   dropHands(d: D, a: { actor: string }) {
+    delete d.claims[a.actor];
     const w = inHands(d, a.actor);
     if (!w) return;
     const slot = freeSlot(d, 'prep', PREP_SPOTS.length);
@@ -656,7 +710,7 @@ export function newGame(name: string, look: Look, seedValue: number, difficulty:
     version: SAVE_VERSION, seed: hash(`bakery:${seedValue}`), seq: 0, player: { name, look },
     day: 1, phase: 'prep', clock: 7 * 60 + 30, coins: 150, reputation: 0, recipePoints: 2,
     ledger: [{ key: 'start', day: 1, amount: 150, kind: 'start', note: '' }],
-    inventory: [], recipes: seedRecipes(), signature: null, work: [], display: [], orders: [], ovenTemp: 180,
+    inventory: [], recipes: seedRecipes(), signature: null, work: [], display: [], orders: [], ovenTemp: 180, claims: {},
     equipment: { oven: 1, mixer: 1, fridge: 1, display: 1 }, skill, relations: {}, reviews: [], discoveries: [],
     days: [], today: { day: 1, revenue: 0, expenses: 0, served: 0, lost: 0, rating: 0 }, tutorialDone: false,
     shop: { ...defaultShop(), ...(shopName.trim() ? { name: shopName.trim().replace(/\s+/g, ' ').slice(0, SHOP_NAME_MAX) } : {}) }, furniture: starterFurniture(), difficulty, crew: 1,

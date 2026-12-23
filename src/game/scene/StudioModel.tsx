@@ -11,7 +11,7 @@ import { decoMatrix, decorGeometry } from '../assets/decorModels';
 import { boardParts, isWhole, piece, plateParts } from '../assets/food';
 import { buildCam } from '../build';
 import { input } from '../input';
-import { DECOR_SPOT } from '../layout';
+import { DECOR_SPOTS } from '../layout';
 import { rt } from '../runtime';
 import { studioScale, studioTint, useStudio } from '../studio';
 
@@ -32,7 +32,7 @@ function stand(tool: string, p: THREE.Vector3, n: THREE.Vector3, size: number, s
 }
 
 export function StudioModel() {
-  const { workId, deco, frost, erase } = useStudio();
+  const { workId, deco, frost, erase, spot } = useStudio(), table = DECOR_SPOTS[spot]!;
   const game = useGame((s) => s.game);
   const work = game?.work.find((w) => w.id === workId);
   const recipe = useMemo(() => { const r = work && game?.recipes.find((x) => x.id === work.recipeId); return r ? versionOf(r, work.v) : null; }, [game?.recipes, work?.recipeId, work?.v]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -85,7 +85,7 @@ export function StudioModel() {
     for (let guard = 0; guard < 12 && k.last.distanceTo(p) >= step; guard++) { const dir = p.clone().sub(k.last).normalize(), next = k.last.clone().addScaledVector(dir, step); if (!add(next, n, dir)) break; k.last = next; k.count++; if (guard % 3 === 0) sfx('pour'); }
   };
   return (
-    <group position={[DECOR_SPOT.x, 1.015, DECOR_SPOT.z]}>
+    <group position={[table.x, 1.015, table.z]}>
       <group ref={spin}>
         <mesh geometry={base} material={GLAZE} scale={isWhole(recipe.category) ? scale : 1.05} receiveShadow castShadow />
         <group ref={inner} scale={scale} position={[0, 0.026 * (isWhole(recipe.category) ? scale : 1.05), 0]}>

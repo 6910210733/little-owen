@@ -8,13 +8,13 @@ import { versionOf } from '../../core/recipe';
 import type { GameState, Work } from '../../core/schema';
 import { run, useGame } from '../../store/game';
 import { useUi } from '../../store/ui';
-import { OvenBubble } from '../../ui/Bubbles';
+import { TimerBubble } from '../../ui/Bubbles';
 import { build, GLAZE } from '../assets/build';
 import { OVEN, ovenBars, ovenDoor, ovenKnob } from '../assets/models';
 import { DIAL, dialTexture } from '../assets/textures';
 import { station } from '../layout';
 import { rt } from '../runtime';
-import { ovenSecondsLeft } from '../timers';
+import { timerOf } from '../timers';
 import { WorkModel } from './Food';
 
 const OUT = 0.66, WIDE = 1.42;
@@ -154,7 +154,7 @@ export function OvenParts({ s }: { s: GameState | null }) {
       <instancedMesh ref={puffs} args={[undefined, undefined, 10]} frustumCulled={false}><sphereGeometry args={[1, 10, 8]} /><meshBasicMaterial color="#ffffff" transparent opacity={0.34} depthWrite={false} /></instancedMesh>
       {s && !close && inside.map((w) => { const i = slotOf(w); return (
         <Html key={w.id} center position={[(sideOf(i) ? 1 : -1) * OVEN.side, 1.5 + shelfOf(i) * 0.55, 0.4]} zIndexRange={[8, 0]} pointerEvents="none">
-          <OvenBubble recipe={versionOf(s.recipes.find((r) => r.id === w.recipeId)!, w.v)} ratio={w.heat / workHeatNeed(s, w)} left={ovenSecondsLeft(s, w)} />
+          <TimerBubble recipe={versionOf(s.recipes.find((r) => r.id === w.recipeId)!, w.v)} t={timerOf(s, w)!} />
         </Html>); })}
     </group>
   );

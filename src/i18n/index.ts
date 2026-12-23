@@ -1,3 +1,5 @@
+import { cookerOf, type CookerId } from '../core/data/machines';
+import type { Category } from '../core/schema';
 import type { L10n } from '../core/schema';
 import { useSettings } from '../store/settings';
 import { findIngredient } from '../core/data/ingredients';
@@ -20,5 +22,7 @@ export function errorText(code: string, detail?: string): string {
   const key = `err_${code}` as Key;
   return key in dict ? t(key, { name }) : t('err_unknown');
 }
-const STAGE_KEYS = { measure: 'stage_measure', mix: 'stage_mix', knead: 'stage_knead', shape: 'stage_shape', bake: 'stage_bake', cool: 'stage_cool', decorate: 'stage_decorate' } as const;
-export const stageKey = (s: keyof typeof STAGE_KEYS): Key => STAGE_KEYS[s];
+const STAGE_KEYS = { measure: 'stage_measure', mix: 'stage_mix', knead: 'stage_knead', shape: 'stage_shape', bake: 'stage_bake', decorate: 'stage_decorate' } as const;
+const COOKING: Record<CookerId, Key> = { oven: 'stage_bake', fryer: 'stage_fry', waffle: 'stage_press', steamer: 'stage_steam' };
+/** The name of a step. Cooking is called what it is: baking, frying, steaming. */
+export const stageKey = (s: keyof typeof STAGE_KEYS, c?: Category): Key => (s === 'bake' && c ? COOKING[cookerOf(c)] : STAGE_KEYS[s]);

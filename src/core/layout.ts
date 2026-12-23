@@ -19,7 +19,7 @@ export const roomOf = (level: number): Room => ({ minX: -7, maxX: EAST[Math.min(
 /** The tiled part. Guests stay out of it. */
 export const KITCHEN = { minX: -7, maxX: 7, minZ: -5, maxZ: -0.45 };
 
-export type StationId = 'prep' | 'oven' | 'rack' | 'decor' | 'display' | 'counter' | 'fridge' | 'pantry' | 'recipes' | 'sign' | 'market' | 'bin' | 'computer';
+export type StationId = 'prep' | 'prep2' | 'oven' | 'mixer' | 'sheeter' | 'fryer' | 'waffle' | 'steamer' | 'decor' | 'display' | 'cakes' | 'counter' | 'fridge' | 'pantry' | 'recipes' | 'sign' | 'market' | 'bin' | 'computer';
 export interface Station extends Point { id: StationId; w: number; d: number; h: number; radius: number; mark: number }
 const st = (id: StationId, x: number, z: number, w: number, d: number, h: number, radius: number, mark: number): Station => ({ id, x, z, w, d, h, radius, mark });
 
@@ -27,22 +27,32 @@ export const STATIONS: Station[] = [
   st('fridge', -6.2, -4.4, 1.1, 0.9, 1.9, 1.25, 2.25),
   st('pantry', -4.5, -4.55, 1.8, 0.6, 1.7, 1.25, 2.1),
   st('oven', -1.4, -4.4, 1.9, 1.0, 1.25, 1.4, 1.75),
-  st('rack', 1.1, -4.5, 1.3, 0.7, 1.5, 1.2, 1.9),
+  st('mixer', -2.98, -4.5, 0.8, 0.75, 1.5, 1.2, 1.95),
+  st('fryer', 0.2, -4.5, 0.88, 0.75, 1.2, 1.2, 1.75),
+  st('waffle', 1.1, -4.5, 0.88, 0.75, 1.2, 1.2, 1.75),
+  st('steamer', 2.0, -4.5, 0.88, 0.75, 1.4, 1.2, 1.95),
+  st('sheeter', 5.35, -4.5, 1.3, 0.75, 1.2, 1.25, 1.8),
   st('bin', 6.45, -4.4, 0.6, 0.6, 0.7, 0.95, 1.1),
-  st('prep', -1.4, -2.2, 3.2, 1.05, 0.88, 1.35, 1.95),
-  st('decor', 2.6, -2.2, 1.7, 1.05, 0.88, 1.25, 1.75),
+  st('prep', -3.55, -2.2, 2.9, 1.05, 0.88, 1.35, 1.95),
+  st('prep2', 0.05, -2.2, 2.9, 1.05, 0.88, 1.35, 1.95),
+  st('decor', 3.6, -2.2, 2.6, 1.05, 0.88, 1.25, 1.75),
   st('recipes', 6.3, -2.2, 0.9, 1.3, 1.0, 1.25, 1.75),
   st('computer', -6.35, -1.7, 0.95, 1.5, 1.2, 1.3, 1.9),
   st('counter', -2.0, 0, 2.4, 0.75, 0.95, 1.35, 1.75),
   st('display', 1.6, 0, 4.4, 0.8, 1.25, 1.5, 1.75),
+  st('cakes', 4.98, 0, 1.7, 0.8, 1.8, 1.4, 2.35),
   st('sign', 1.75, 6.0, 0.6, 0.4, 0.95, 1.25, 1.35),
   st('market', -14.5, 9.6, 2.6, 1.3, 1.3, 1.75, 2.75),
 ];
 export const station = (id: StationId): Station => STATIONS.find((s) => s.id === id)!;
-/** Where three cooks can work side by side on the long table, and where they stand. */
-export const PREP_SPOTS = [-1.4, -0.45, -2.35].map((x) => ({ x: x + 0.1, z: -2.14 }));
+/** Four places to bake, two to a table, far enough apart for everyone's jars. Work remembers its spot by number. */
+export const PREP_SPOTS = [-0.65, 0.8, -4.25, -2.85].map((x) => ({ x, z: -2.14 }));
+/** Which table a spot is on. */
+export const benchOf = (spot: number): 'prep' | 'prep2' => (spot < 2 ? 'prep2' : 'prep');
 export const COOK_Z = -3.1;
-export const DECOR_SPOT = { x: 2.6, z: -2.15 };
+export const DECOR_SPOTS = [2.98, 4.24].map((x) => ({ x, z: -2.15 }));
+/** Where guests stand to help themselves from the cake fridge, one in front of each door. */
+export const CAKE_DOORS = [{ x: 4.56, z: 0.98 }, { x: 5.4, z: 0.98 }];
 
 /** Fixed things that aren't stations. */
 export const FIXED: Rect[] = [
@@ -98,7 +108,7 @@ export function shopLayout(s: Placing): ShopLayout {
       ...fixedBoxes(s.shop.level), ...standing(s).filter((i) => !FURNITURE_BY_ID.get(i.kind)!.seats).map(footprint),
       { x: -5.7, z: 0, w: 2.8, d: 0.75 }, { x: 5.5, z: 0, w: 3.4, d: 0.75 }, ...(s.shop.level > 1 ? [{ x: 7.1, z: -2.6, w: 0.3, d: 5.2 }] : []),
     ],
-    spawns: SPAWNS, door: OUTSIDE_DOOR, browse: BROWSE, queue: QUEUE, waiting: WAITING, seats: seatsOf(s),
+    spawns: SPAWNS, door: OUTSIDE_DOOR, browse: BROWSE, queue: QUEUE, waiting: WAITING, cakes: CAKE_DOORS, seats: seatsOf(s),
   };
 }
 
@@ -134,7 +144,7 @@ export function placeProblem(s: Placing, item: PlacedItem): string | null {
 /** Guests must still be able to get in, look at the shelves and reach the till. */
 export function reachable(s: Placing): boolean {
   const l = shopLayout(s), grid = new NavGrid(l.bounds, l.obstacles);
-  return [...l.browse, ...l.queue, ...l.waiting].every((p) => !grid.isBlocked(p) && grid.find(OUTSIDE_DOOR, p) !== null) && l.spawns.every((p) => grid.find(p, OUTSIDE_DOOR) !== null);
+  return [...l.browse, ...l.queue, ...l.waiting, ...l.cakes].every((p) => !grid.isBlocked(p) && grid.find(OUTSIDE_DOOR, p) !== null) && l.spawns.every((p) => grid.find(p, OUTSIDE_DOOR) !== null);
 }
 /** Snaps a wall item to the nearest wall, facing into the room. */
 export function snapToWall(level: number, x: number, z: number): { x: number; z: number; turn: number } {

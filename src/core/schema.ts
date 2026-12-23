@@ -4,11 +4,11 @@ import { z } from 'zod';
  * Single source of truth for everything that is saved. The TypeScript types are derived from
  * these schemas, so a save file, a network message and the running game always agree.
  */
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 
-export const categorySchema = z.enum(['cookie', 'bread', 'cake', 'muffin', 'tart', 'pastry', 'cupcake', 'donut', 'macaron', 'brownie', 'pie', 'roll', 'bun']);
+export const categorySchema = z.enum(['cookie', 'bread', 'cake', 'muffin', 'tart', 'pastry', 'cupcake', 'donut', 'macaron', 'brownie', 'pie', 'roll', 'bun', 'fried', 'waffle', 'steamed']);
 export const baseSchema = z.enum(['dough', 'batter', 'crust']);
-export const stageSchema = z.enum(['measure', 'mix', 'knead', 'shape', 'bake', 'cool', 'decorate']);
+export const stageSchema = z.enum(['measure', 'mix', 'knead', 'shape', 'bake', 'decorate']);
 export const equipmentSchema = z.enum(['oven', 'mixer', 'fridge', 'display']);
 
 const amount = z.number().finite().nonnegative();
@@ -81,10 +81,11 @@ export const workSchema = z.object({
   bakeMin: amount,
   heat: amount,
   tempMin: amount,
-  coolMin: amount,
+  /** Minutes spent in a machine that mixes or rolls. */
+  runMin: amount,
   deco: z.array(decoSchema).max(220),
   frost: frostSchema,
-  /** prep:N | hands:PLAYER | oven:N | rack:N | decor */
+  /** prep:N | hands:PLAYER | decor:N | oven:N, fryer:N, waffle:N, steamer:N | mixer:N, sheeter:N */
   loc: z.string(),
   /** The player who started it. */
   by: z.string(),
@@ -149,6 +150,8 @@ export const gameSchema = z.object({
   display: z.array(productSchema),
   orders: z.array(orderSchema),
   ovenTemp: z.number(),
+  /** Who is working at which spot ("prep:0", "decor:1"), so two people never share a bowl. */
+  claims: z.record(z.string(), z.string().max(12)),
   equipment: z.record(equipmentSchema, z.number().int().min(1).max(5)),
   skill: z.record(categorySchema, z.number().int().nonnegative()),
   relations: z.record(z.string(), z.object({ visits: z.number(), love: z.number() })),

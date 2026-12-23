@@ -58,7 +58,7 @@ export function react(e: GameEvent) {
     case 'left': toast(t('net_left', { name: e.name }), 'info'); break;
     case 'oven_done': { const w = game().work.find((x) => x.id === e.workId); if (w) toast(t('toast_oven_done', { name: recipeName(w.recipeId) }), 'good'); sfx('ding'); break; }
     case 'oven_burning': { const w = game().work.find((x) => x.id === e.workId); if (w) toast(t('toast_oven_burning', { name: recipeName(w.recipeId) }), 'bad'); sfx('alarm'); break; }
-    case 'cooled': sfx('good'); toast(t('toast_cooled'), 'info'); break;
+    case 'machine_done': { const w = game().work.find((x) => x.id === e.workId); if (w) toast(t('toast_machine_done', { name: recipeName(w.recipeId) }), 'good'); sfx('ding'); break; }
     case 'expired': toast(t('toast_expired', { names: e.ids.map((i) => pickName(findIngredient(i)!.name)).join(', ') }), 'bad'); break;
     case 'stale': toast(t('toast_stale', { n: e.count }), 'info'); break;
     case 'gift': toast(t('toast_gift'), 'good'); sfx('sparkle'); break;
@@ -71,7 +71,7 @@ export function react(e: GameEvent) {
 
 export function enter(state: GameState, slot: number) {
   rt.sim.reset();
-  rt.activity = null; rt.oneShot = null; rt.workAt = null; rt.cook = null;
+  rt.activity = null; rt.oneShot = null; rt.workAt = null; rt.cook = null; rt.oven.take = null; rt.machine.take = null;
   rt.teleport = { ...START };
   rt.player.heading = 0;
   useGame.setState({ game: state, slot, savedAt: 0, saveFailed: false });

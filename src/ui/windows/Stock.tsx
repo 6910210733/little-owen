@@ -70,7 +70,7 @@ function Detail({ s, r, onClose }: { s: GameState; r: Row; onClose: () => void }
         <button className="round self-start short:order-first short:self-center" aria-label={T('close')} onClick={() => { sfx('close'); onClose(); }}><Icon id="close" /></button>
       </div>
       {uses.length > 0 && <div className="scroll-x items-center !py-0 text-[14px] text-soft short:hidden"><span className="flex-none">{T('inv_used_in')}</span>{uses.map((x) => <span key={x.id} title={pickName(latest(x).name)} className="flex-none"><FoodIcon recipe={latest(x)} size={32} /></span>)}</div>}
-      {offer ? <div className="grid grid-cols-2 gap-2.5 short:flex short:gap-2">{[1, 5].map((n) => { const cost = lineTotal(offer.price, n); return <button key={n} className={`btn short:!px-3 ${n === 1 ? 'btn-main' : ''}`} disabled={s.coins < cost} onClick={() => buy(n)}>+{amount(r.i.id, r.i.pack * n)} <Money n={cost} /></button>; })}</div> : <p className="text-center text-[15px] text-soft">{T('inv_not_sold')}</p>}
+      {offer ? <div className="grid grid-cols-2 gap-2.5 short:flex short:gap-2">{[1, 5].map((n) => { const cost = lineTotal(offer.price, n); return <button key={n} className={`btn short:!px-3 ${n === 1 ? 'btn-main' : ''}`} disabled={s.coins < cost} onClick={() => buy(n)}><span className="grid leading-tight"><span className="flex items-center justify-center gap-1.5">+{amount(r.i.id, r.i.pack * n)} <Money n={cost} /></span><small className={`text-[13px] font-normal ${s.coins < cost ? 'text-straw' : 'opacity-85'}`}>{s.coins < cost ? T('money_short', { n: cost - s.coins }) : T('money_left', { n: s.coins - cost })}</small></span></button>; })}</div> : <p className="text-center text-[15px] text-soft">{T('inv_not_sold')}</p>}
     </div>
   );
 }
@@ -94,7 +94,7 @@ export function InventoryWindow() {
     );
   };
   return (
-    <Window title={T('inv_title')} size="wide tall" foot={now ? <Detail key={now.i.id} s={s} r={now} onClose={() => setPicked(null)} /> : undefined}>
+    <Window title={T('inv_title')} size="wide tall" aside={<span className="flex items-center gap-2 rounded-full bg-butter px-3.5 py-1 text-[20px] font-medium tabular-nums" id="stock-coins" aria-label={T('money_have')}><span className="text-[14px] font-normal short:hidden portrait:hidden">{T('money_have')}</span><Money n={s.coins} size={24} /></span>} foot={now ? <Detail key={now.i.id} s={s} r={now} onClose={() => setPicked(null)} /> : undefined}>
       <div className="grid grid-cols-4 gap-2" role="group" aria-label={T('inv_title')}>{tiles.map(([id, label, color]) => <button key={id} aria-pressed={show === id} className={`rounded-2xl border-[3px] bg-white px-1 py-1.5 text-center leading-tight ${show === id ? 'border-straw' : 'border-white'}`} onClick={() => { sfx('tap'); setShow(id); }}><b className="block font-title text-[27px] leading-none font-bold tabular-nums" style={{ color }}>{all.filter(is[id]).length}</b><span className="text-[14px]">{label}</span></button>)}</div>
       <div className="mt-2.5 flex items-center gap-3">
         <input className="field !min-h-[42px] min-w-0 flex-1" type="search" id="inv-search" placeholder={T('inv_search')} aria-label={T('inv_search')} value={q} onChange={(e) => setQ(e.target.value)} />

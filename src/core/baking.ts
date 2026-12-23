@@ -104,7 +104,6 @@ export interface BakeInput {
   scores: Partial<Record<Extract<Stage, 'mix' | 'knead' | 'shape' | 'decorate'>, number>>;
   heat: number;
   avgTemp: number;
-  coolRatio: number;
   skill: number;
   equipment: number;
   /** Rolled once by the rules and passed in, so this function never uses chance itself. */
@@ -150,9 +149,8 @@ export function computeQuality(input: BakeInput): Quality {
   const moisture = (0.78 * b.water + 0.22 * b.fat) * (ratio > 1.2 ? clamp(1 - (ratio - 1.2) * 1.3, 0.2, 1) : 1) * (state === 'raw' ? 0.6 : 1);
   const sweetness = b.sugar;
   const shape = has('shape') ? (scores.shape ?? 0.5) : 0.75 + mix * 0.2;
-  const warm = has('decorate') && input.coolRatio < 0.9 ? 0.55 + 0.45 * input.coolRatio : 1;
   // Anything can be decorated for fun; it only ever helps a treat that didn't ask for it.
-  const finish = has('decorate') ? (scores.decorate ?? 0.3) * warm : Math.max(c.plain, scores.decorate ?? 0);
+  const finish = has('decorate') ? (scores.decorate ?? 0.3) : Math.max(c.plain, scores.decorate ?? 0);
   const appearance = 0.4 * finish + 0.26 * shape + 0.22 * (state === 'burnt' ? 0 : timeScore) + 0.12 * b.leaven;
 
   const lucky = input.lucky && state === 'perfect';
@@ -178,8 +176,7 @@ export function computeQuality(input: BakeInput): Quality {
   if (accuracy < 0.85) notes.push('measure');
   if (has('knead') && c.gluten > 0 && knead < 0.6) notes.push('knead');
   if (mix < 0.6) notes.push('mix');
-  if (has('decorate') && warm < 0.9) notes.push('warm');
-  else if (has('decorate') && finish < 0.5) notes.push('decorate');
+  if (has('decorate') && finish < 0.5) notes.push('decorate');
   if (overall >= 88 && !notes.some((n) => n !== 'harmony')) notes.push('wonderful');
 
   return {

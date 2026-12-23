@@ -1,6 +1,7 @@
 import { CUSTOMERS, TYPES, type CustomerProfile } from './data/customers';
 import { NavGrid, type Point, type Rect } from './pathfinding';
 import { CLOSE_AT, fameLevel, type CommandArgs, type CommandName, type Result } from './game';
+import { caseOf } from './data/machines';
 import { fairPrice, latest, versionOf } from './recipe';
 import { pressure } from './data/difficulty';
 import { shopLayout } from './layout';
@@ -8,7 +9,7 @@ import { pick } from './rng';
 import type { GameState, Order } from './schema';
 
 export type CustomerState =
-  | 'SPAWN' | 'ENTER_SHOP' | 'LOOK_AROUND' | 'QUEUE' | 'ORDER' | 'WAIT_FOR_FOOD' | 'RECEIVE_FOOD' | 'EAT' | 'LEAVE' | 'REVIEW';
+  | 'SPAWN' | 'ENTER_SHOP' | 'LOOK_AROUND' | 'PICK' | 'QUEUE' | 'ORDER' | 'WAIT_FOR_FOOD' | 'RECEIVE_FOOD' | 'EAT' | 'LEAVE' | 'REVIEW';
 
 export interface Seat extends Point { face: number }
 export interface ShopLayout {
@@ -19,6 +20,8 @@ export interface ShopLayout {
   browse: Point[];
   queue: Point[];
   waiting: Point[];
+  /** In front of each door of the cake fridge. */
+  cakes: Point[];
   seats: Seat[];
 }
 
@@ -42,18 +45,20 @@ export interface Agent {
   goal: Point | null;
   /** Order of joining the queue. */
   joined: number;
+  /** What they've helped themselves to and still have to pay for. */
+  wish: Wish | null;
 }
 
 export interface Wish { items: { recipeId: string; qty: number }[]; special: boolean }
 
 /** What someone wants, given what's on the shelf, the prices and who they are. */
-export function chooseOrder(s: GameState, who: CustomerProfile, r: () => number): Wish | null {
+export function chooseOrder(s: GameState, who: CustomerProfile, r: () => number, held: ReadonlyMap<string, number> = new Map()): Wish | null {
   const t = TYPES[who.type];
   const tried = (id: string) => s.orders.some((o) => o.customer === who.id && o.items.some((i) => i.recipeId === id));
   const shown = new Map<string, number>();
-  const options: { id: string; score: number; qty: number }[] = [];
+  const options: { id: string; score: number; qty: number; cold: boolean }[] = [];
   for (const p of s.display) shown.set(p.recipeId, (shown.get(p.recipeId) ?? 0) + p.qty);
-  const promised = new Map<string, number>();
+  const promised = new Map(held);
   for (const o of s.orders) if (['accepted', 'preparing', 'ready'].includes(o.status)) for (const i of o.items) promised.set(i.recipeId, (promised.get(i.recipeId) ?? 0) + i.qty);
   for (const [id, count] of shown) {
     const free = count - (promised.get(id) ?? 0);
@@ -67,7 +72,7 @@ export function chooseOrder(s: GameState, who: CustomerProfile, r: () => number)
     if (who.type === 'collector' && !tried(id)) score += 0.5;
     if (who.type === 'premium' && p.quality.overall < 60) score -= 0.5;
     if (p.quality.doneness === 'burnt' || p.quality.doneness === 'raw') score -= 0.6;
-    options.push({ id, score, qty: free });
+    options.push({ id, score, qty: free, cold: caseOf(v.category) === 'cakes' });
   }
   options.sort((a, b) => b.score - a.score);
   const best = options[0];
@@ -80,7 +85,8 @@ export function chooseOrder(s: GameState, who: CustomerProfile, r: () => number)
   }
   if (!best || best.score < 0.3) return null;
   const items = [{ recipeId: best.id, qty: Math.min(best.qty, 1 + Math.floor(r() * (who.type === 'sweet' ? 3 : 2)) + (r() < pressure(s).hunger ? 1 : 0)) }];
-  const second = options[1];
+  // One trip, one place: cakes from the fridge, or warm things from the counter.
+  const second = options.find((o) => o !== best && o.cold === best.cold);
   if (second && second.score > 0.8 && r() < 0.3 + pressure(s).hunger) items.push({ recipeId: second.id, qty: 1 });
   return { special: false, items };
 }
@@ -149,7 +155,7 @@ export class CustomerSim {
     const start = pick(this.layout.spawns, this.random);
     this.agents.push({
       id: `c${++this.count}`, profile, state: 'SPAWN', pos: { ...start }, heading: 0, moving: false, mood: 'ok', t: 0,
-      orderId: null, seat: -1, spot: -1, food: null, bubble: null, path: [], goal: null, joined: 0,
+      orderId: null, seat: -1, spot: -1, food: null, bubble: null, path: [], goal: null, joined: 0, wish: null,
     });
   }
 
@@ -165,12 +171,21 @@ export class CustomerSim {
     a.mood = mood;
     a.bubble = mood === 'sad' ? 'sad' : mood === 'happy' ? 'heart' : null;
     a.food = null;
+    a.wish = null;
     a.seat = -1;
     this.enter(a, 'LEAVE');
     this.go(a, this.layout.door);
   }
 
+  private lineUp(a: Agent) { a.bubble = null; a.joined = ++this.count; this.enter(a, 'QUEUE'); }
   private queueOf() { return this.agents.filter((a) => a.state === 'QUEUE' || a.state === 'ORDER').sort((x, y) => x.joined - y.joined); }
+
+  /** Pieces people have taken, or are about to, that aren't on an order yet. */
+  private held(not: Agent): Map<string, number> {
+    const m = new Map<string, number>();
+    for (const a of this.agents) if (a !== not && a.wish && !a.orderId) for (const i of a.wish.items) m.set(i.recipeId, (m.get(i.recipeId) ?? 0) + i.qty);
+    return m;
+  }
 
   private think(a: Agent, dt: number, api: Parameters<CustomerSim['step']>[1]) {
     const L = this.layout;
@@ -192,16 +207,39 @@ export class CustomerSim {
         a.heading = Math.PI;
         a.bubble = 'look';
         if (a.t < 1.6) break;
-        const wish = chooseOrder(api.get(), a.profile, this.random);
+        const now = api.get(), wish = chooseOrder(now, a.profile, this.random, this.held(a));
         if (!wish) {
           api.run('leftEmptyHanded', { customer: a.profile.id });
           this.leave(a, 'sad');
           break;
         }
         if (this.queueOf().length >= L.queue.length) { if (a.t > 12 && api.clock !== false) this.leave(a, 'sad'); break; }
-        a.bubble = null;
-        a.joined = ++this.count;
-        this.enter(a, 'QUEUE');
+        if (!wish.special && wish.items.every((i) => caseOf(latest(now.recipes.find((x) => x.id === i.recipeId)!).category) === 'cakes')) {
+          const busy = this.agents.filter((o) => o !== a && o.state === 'PICK').map((o) => o.spot), door = L.cakes.findIndex((_, i) => !busy.includes(i));
+          if (door < 0) break;
+          a.wish = wish;
+          a.spot = door;
+          a.bubble = null;
+          this.go(a, L.cakes[door]!);
+          this.enter(a, 'PICK');
+          break;
+        }
+        this.lineUp(a);
+        break;
+      }
+      // Cakes are self-service: open the door, take what you like, then go and pay.
+      case 'PICK': {
+        if (a.moving) { a.t = 0; break; }
+        a.heading = Math.PI;
+        if (a.t < 1.3) break;
+        if (!a.food) {
+          const s = api.get(), held = this.held(a);
+          for (const o of s.orders) if (['accepted', 'preparing', 'ready'].includes(o.status)) for (const i of o.items) held.set(i.recipeId, (held.get(i.recipeId) ?? 0) + i.qty);
+          const left = (id: string) => s.display.reduce((n, p) => (p.recipeId === id ? n + p.qty : n), 0) - (held.get(id) ?? 0);
+          if (!a.wish || a.wish.items.some((i) => left(i.recipeId) < i.qty)) { a.wish = null; a.spot = 0; this.go(a, L.browse[2]!); this.enter(a, 'LOOK_AROUND'); break; }
+          a.food = a.wish.items[0]!.recipeId;
+        }
+        if (a.t > 2.2) this.lineUp(a);
         break;
       }
       case 'QUEUE': {
@@ -215,7 +253,7 @@ export class CustomerSim {
       case 'ORDER': {
         if (!a.orderId) {
           if (a.t < 0.5) break;
-          const wish = chooseOrder(api.get(), a.profile, this.random);
+          const wish = a.wish ?? chooseOrder(api.get(), a.profile, this.random, this.held(a));
           const before = api.get().orders.length ? api.get().orders[api.get().orders.length - 1]!.id : '';
           const res = wish && api.run('createOrder', { customer: a.profile.id, ...wish });
           const made = api.get().orders[api.get().orders.length - 1];
@@ -294,4 +332,14 @@ export class CustomerSim {
     }
     if (!a.path.length) { a.moving = false; a.goal = null; }
   }
+}
+
+/** Pieces guests have already taken out of the cake fridge, so it can look like it. */
+export function takenCakes(agents: Agent[], s: Pick<GameState, 'orders'>): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const a of agents) {
+    if (!a.food || !['PICK', 'QUEUE', 'ORDER'].includes(a.state)) continue;
+    for (const i of s.orders.find((o) => o.id === a.orderId)?.items ?? a.wish?.items ?? [{ recipeId: a.food, qty: 1 }]) m.set(i.recipeId, (m.get(i.recipeId) ?? 0) + i.qty);
+  }
+  return m;
 }

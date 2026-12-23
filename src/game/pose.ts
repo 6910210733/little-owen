@@ -1,26 +1,34 @@
 import * as THREE from 'three';
 import type { Look } from '../core/schema';
-import { chibiGeometry, reach, type Face } from './assets/chibi';
+import { chibiGeometry, ELBOW, reach, type Face } from './assets/chibi';
 import { SKIN } from './assets/build';
 import { emote } from './emotes';
 import type { Anim } from './runtime';
 
 export interface Drive { anim: Anim; speed: number; holding: boolean; mood?: Face; airborne?: boolean }
-export interface Pose { armLx: number; armLz: number; armRx: number; armRz: number; legL: number; legR: number; lean: number; bob: number; headX: number; headZ: number; twist: number; squash: number; headY: number; yaw: number }
-export const rest: Pose = { armLx: 0, armLz: 0.16, armRx: 0, armRz: -0.16, legL: 0, legR: 0, lean: 0, bob: 0, headX: 0, headZ: 0, twist: 0, squash: 0, headY: 0, yaw: 0 };
+export interface Pose { armLx: number; armLz: number; armRx: number; armRz: number; legL: number; legR: number; lean: number; bob: number; headX: number; headZ: number; twist: number; squash: number; headY: number; yaw: number; /** Elbows; feet off the ground; hips sideways and tipping. */ foreL: number; foreR: number; liftL: number; liftR: number; sway: number; roll: number }
+export const rest: Pose = { armLx: 0, armLz: 0.16, armRx: 0, armRz: -0.16, legL: 0, legR: 0, lean: 0, bob: 0, headX: 0, headZ: 0, twist: 0, squash: 0, headY: 0, yaw: 0, foreL: 0, foreR: 0, liftL: 0, liftR: 0, sway: 0, roll: 0 };
 
-/** The animation state manager: each state is a pose at time t (or u, counted from when it began). The rig eases between poses, so any change blends. */
-export function poseFor(d: Drive, t: number, u = t): Pose {
+/** The animation state manager: each state is a pose at time t (or u, counted from when it began). `step` counts footsteps, two to a full turn. The rig eases between poses, so any change blends. */
+export function poseFor(d: Drive, t: number, u = t, step = t * 10): Pose {
   const p = { ...rest };
   const sin = Math.sin, cos = Math.cos;
   switch (d.anim) {
     case 'walk': case 'run': {
-      const run = d.anim === 'run', f = run ? 15 : 10.5, a = run ? 0.95 : 0.6;
-      p.legL = sin(t * f) * a; p.legR = -p.legL;
-      p.armLx = -p.legL * 0.9; p.armRx = -p.legR * 0.9;
-      p.armLz = run ? 0.35 : 0.2; p.armRz = -p.armLz;
-      p.bob = Math.abs(cos(t * f)) * (run ? 0.055 : 0.03);
-      p.lean = run ? 0.2 : 0.06; p.headZ = sin(t * f) * 0.035; p.twist = sin(t * f) * 0.09;
+      // One full turn of `step` is a left and a right step. Everything else follows from where the feet are:
+      // the hips slide over the foot that's down, the shoulders turn against them, and the arms trail behind.
+      const run = d.anim === 'run', k = Math.min(1, d.speed / (run ? 3.4 : 1.5)), a = (run ? 0.92 : 0.58) * k, s = sin(step), c = cos(step);
+      p.legL = -s * a; p.legR = s * a;
+      p.liftL = Math.max(0, c) ** 1.4 * (run ? 0.075 : 0.042) * k; p.liftR = Math.max(0, -c) ** 1.4 * (run ? 0.075 : 0.042) * k;
+      p.sway = -c * (run ? 0.01 : 0.019) * k; p.roll = c * (run ? 0.03 : 0.05) * k;
+      const lag = sin(step - 0.45), swing = run ? 0.95 : 0.62;
+      p.armLx = lag * swing * k - (run ? 0.25 : 0.04); p.armRx = -lag * swing * k - (run ? 0.25 : 0.04);
+      p.foreL = (run ? -1.25 : -0.34) - Math.max(0, -lag) * (run ? 0.35 : 0.5) * k; p.foreR = (run ? -1.25 : -0.34) - Math.max(0, lag) * (run ? 0.35 : 0.5) * k;
+      p.armLz = (run ? 0.3 : 0.17) + c * c * 0.05; p.armRz = -p.armLz;
+      // Highest as one foot passes the other, lowest as they land, with a soft give in the knees.
+      p.bob = (c * c * (run ? 0.062 : 0.034) - 0.008) * k; p.squash = -cos(step * 2 - 0.7) * (run ? 0.034 : 0.02) * -k;
+      p.twist = s * (run ? 0.2 : 0.13) * k; p.lean = (run ? 0.2 : 0.06) * k + sin(step * 2) * 0.012 * k;
+      p.headZ = -p.roll * 0.7; p.headX = sin(step * 2 - 1.1) * 0.03 * k;
       break;
     }
     case 'pickup': case 'putdown': p.lean = 0.42; p.armLx = p.armRx = -1.1; p.headX = 0.15; p.bob = -0.03; break;
@@ -55,10 +63,10 @@ export function poseFor(d: Drive, t: number, u = t): Pose {
     case 'come': p.armRx = -1.75 + sin(u * 9) * 0.45; p.armRz = -0.25; p.armLz = 0.5; p.headZ = -0.09; p.lean = 0.06; p.bob = Math.abs(sin(u * 4.5)) * 0.018; break;
     case 'hungry': p.armLx = p.armRx = -0.85; p.armLz = -0.7 + sin(u * 5) * 0.12; p.armRz = 0.7 + sin(u * 5) * 0.12; p.headX = 0.22; p.lean = 0.14; p.headZ = sin(u * 2) * 0.06; break;
     case 'shock': p.armLz = 1.2; p.armRz = -1.2; p.armLx = p.armRx = -1.1; p.bob = u < 0.35 ? sin((u / 0.35) * Math.PI) * 0.16 : 0.01; p.headX = -0.14; p.lean = -0.1; break;
-    default: p.bob = sin(t * 2.1) * 0.008; p.armLz = 0.16 + sin(t * 2.1) * 0.025; p.armRz = -p.armLz; p.headZ = sin(t * 0.7) * 0.03; p.squash = sin(t * 2.1) * 0.006;
+    default: p.foreL = p.foreR = -0.24 - sin(t * 2.1) * 0.02; p.sway = sin(t * 0.55) * 0.006; p.roll = sin(t * 0.55) * 0.012; p.bob = sin(t * 2.1) * 0.008; p.armLz = 0.16 + sin(t * 2.1) * 0.025; p.armRz = -p.armLz; p.headZ = sin(t * 0.7) * 0.03; p.squash = sin(t * 2.1) * 0.006;
   }
-  if (d.holding && !['pickup', 'putdown'].includes(d.anim)) { p.armLx = p.armRx = -1.32; p.armLz = -0.05; p.armRz = 0.05; }
-  if (d.airborne) { p.armLz = 1.2; p.armRz = -1.2; p.legL = -0.45; p.legR = 0.35; if (d.holding) { p.armLz = -0.05; p.armRz = 0.05; } }
+  if (d.holding && !['pickup', 'putdown'].includes(d.anim)) { p.armLx = p.armRx = -1.32; p.armLz = -0.05; p.armRz = 0.05; p.foreL = p.foreR = 0; p.twist *= 0.35; }
+  if (d.airborne) { p.armLz = 1.2; p.armRz = -1.2; p.legL = -0.45; p.legR = 0.35; p.foreL = p.foreR = -0.5; if (d.holding) { p.armLz = -0.05; p.armRz = 0.05; p.foreL = p.foreR = 0; } }
   return p;
 }
 export const faceFor = (d: Drive): Face => d.mood ?? emote(d.anim)?.face ?? (d.anim === 'happy' ? 'happy' : d.anim === 'sad' ? 'sad' : d.anim === 'wow' ? 'wow' : 'normal');
@@ -68,11 +76,12 @@ export const faceFor = (d: Drive): Face => d.mood ?? emote(d.anim)?.face ?? (d.a
 export function posed(look: Look, anim: Anim, u: number): THREE.Group {
   const g = chibiGeometry(look), at = reach(look), d: Drive = { anim, speed: 0, holding: false }, p = poseFor(d, u, u);
   const part = (geo: THREE.BufferGeometry, x: number, y: number, turn: [number, number, number]) => { const m = new THREE.Mesh(geo, SKIN); m.position.set(x, y, 0); m.rotation.set(...turn); return m; };
+  const armOf = (x: number, turn: [number, number, number], bend: number) => { const m = part(g.arm, x, 0.335, turn), f = part(g.fore, 0, -ELBOW, [bend, 0, 0]); m.add(f); return m; };
   const torso = new THREE.Group(), body = new THREE.Group(), head = new THREE.Group();
   head.position.y = 0.4; head.rotation.set(p.headX - p.lean * 0.6, p.headY - p.twist, p.headZ);
   head.add(new THREE.Mesh(g.head, SKIN), new THREE.Mesh(g.faces[faceFor(d)], SKIN));
   torso.rotation.set(p.lean, p.twist, 0);
-  torso.add(new THREE.Mesh(g.torso, SKIN), part(g.arm, at.arm, 0.335, [p.armLx, 0, p.armLz]), part(g.arm, -at.arm, 0.335, [p.armRx, 0, p.armRz]), head);
+  torso.add(new THREE.Mesh(g.torso, SKIN), armOf(at.arm, [p.armLx, 0, p.armLz], p.foreL), armOf(-at.arm, [p.armRx, 0, p.armRz], p.foreR), head);
   body.position.y = 0.23 + p.bob; body.rotation.y = p.yaw;
   body.add(part(g.leg, at.leg, 0.02, [p.legL, 0, 0]), part(g.leg, -at.leg, 0.02, [p.legR, 0, 0]), torso);
   const all = new THREE.Group(); all.add(body);

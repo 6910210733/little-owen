@@ -1,23 +1,24 @@
-import { doneness } from '../core/baking';
 import type { Agent } from '../core/customers';
 import type { GameState, Order, RecipeVersion } from '../core/schema';
 import { versionOf } from '../core/recipe';
 import { t } from '../i18n';
-import { clockText } from '../game/timers';
+import { clockText, type Timer } from '../game/timers';
 import { FoodIcon, Icon } from './icons';
 
 export const DONE_COLORS = { raw: '#f1dcb6', under: '#ffd97d', perfect: '#79c29b', dark: '#d9874a', burnt: '#6b4238' } as const;
 
-export function OvenBubble({ recipe, ratio, left }: { recipe: RecipeVersion; ratio: number; left: number }) {
-  const state = doneness(ratio), R = 25, len = 2 * Math.PI * R;
+/** Floats over anything that's cooking or running. */
+export function TimerBubble({ recipe, t: x }: { recipe: RecipeVersion; t: Timer }) {
+  const R = 25, len = 2 * Math.PI * R, help = x.kind === 'help';
   return (
-    <div className={`relative grid size-16 place-items-center rounded-full bg-vanilla ${state === 'perfect' || state === 'dark' ? 'wiggle' : ''}`}>
-      <svg className="absolute inset-0 -rotate-90" viewBox="0 0 64 64"><circle cx="32" cy="32" r={R} fill="none" stroke="#f0e2d0" strokeWidth="6" /><circle cx="32" cy="32" r={R} fill="none" stroke={DONE_COLORS[state]} strokeWidth="6" strokeLinecap="round" strokeDasharray={`${Math.min(1, ratio) * len} ${len}`} /></svg>
-      <FoodIcon recipe={recipe} size={34} state={state} />
-      <span className="absolute -bottom-2 rounded-full bg-ink px-2 text-[13px] text-white whitespace-nowrap">{state === "burnt" ? t("tm_burning") : left > 0 ? clockText(left) : t("tm_out")}</span>
+    <div className={`relative grid size-16 place-items-center rounded-full bg-vanilla ${x.ready ? 'wiggle' : ''}`}>
+      <svg className="absolute inset-0 -rotate-90" viewBox="0 0 64 64"><circle cx="32" cy="32" r={R} fill="none" stroke="#f0e2d0" strokeWidth="6" /><circle cx="32" cy="32" r={R} fill="none" stroke={help && !x.ready ? '#8fb7dd' : DONE_COLORS[x.state]} strokeWidth="6" strokeLinecap="round" strokeDasharray={`${Math.min(1, x.ratio) * len} ${len}`} /></svg>
+      <FoodIcon recipe={recipe} size={34} state={help ? 'dough' : x.state} />
+      <span className="absolute -bottom-2 rounded-full bg-ink px-2 text-[13px] whitespace-nowrap text-white">{timerLabel(x)}</span>
     </div>
   );
 }
+export const timerLabel = (x: Timer) => (x.kind === 'help' ? (x.hot ? t('tm_long') : x.ready ? t('tm_done') : clockText(x.left)) : x.hot ? t('tm_burning') : x.ready ? t('tm_out') : clockText(x.left));
 
 export function CustomerBubble({ agent: a, order: o, s, waving }: { agent: Agent; order: Order | undefined; s: GameState; waving?: boolean }) {
   if (waving) return <span className="pop grid size-10 place-items-center rounded-full bg-vanilla"><Icon id="heart" size={24} /></span>;

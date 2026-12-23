@@ -10,13 +10,13 @@ import { useSettings } from '../../store/settings';
 import { isFrozen, useUi } from '../../store/ui';
 import { t } from '../../i18n';
 import { CustomerBubble } from '../../ui/Bubbles';
-import { buildPlaced, build, ball, box, cone, GLASS, GLAZE, MATTE, place, repaint } from '../assets/build';
-import { C, DISPLAY_SPOTS, indoorScenery, outdoorScenery, RACK_Y } from '../assets/models';
+import { buildPlaced, build, ball, box, cone, GLAZE, MATTE, place, repaint } from '../assets/build';
+import { C, indoorScenery, outdoorScenery } from '../assets/models';
 import { asset, type AssetId } from '../assets/registry';
 import { floorTexture, groundTexture, signTexture } from '../assets/textures';
 import { FURNITURE_BY_ID } from '../../core/data/furniture';
 import { defaultShop, starterFurniture } from '../../core/data/shop';
-import { DECOR_SPOT, PREP_SPOTS, roomOf, station, YARD, type StationId } from '../layout';
+import { DECOR_SPOTS, PREP_SPOTS, roomOf, station, YARD } from '../layout';
 import { nextHint } from '../actions';
 import { emote } from '../emotes';
 import { usePreview } from '../build';
@@ -24,6 +24,8 @@ import { rt } from '../runtime';
 import { EmoteBubble } from '../../ui/Emotes';
 import { Chibi, type Drive } from './Chibi';
 import { Batch, WorkModel } from './Food';
+import { ColdCase, WarmCase } from './Cases';
+import { Machines } from './Machines';
 import { DoorBell } from './DoorBell';
 import { Furnish } from './Furnish';
 import { air, Light, Weather } from './Mood';
@@ -32,14 +34,14 @@ import { OvenParts } from './Oven';
 import { usePainted } from './painted';
 import { StudioModel } from './StudioModel';
 import { Walls } from './Walls';
-import { Workbench } from './Workbench';
+import { FriendBench, Workbench } from './Workbench';
 import { inFirstPerson } from './CameraRig';
 import { useDraftLook, useMyLook } from '../../store/look';
 import { useNet } from '../../store/net';
 import { useStudio } from '../studio';
-import { inHands } from '../../core/game';
+import { claimedBy, inHands } from '../../core/game';
 
-const STATION_ASSETS: AssetId[] = ['oven', 'fridge', 'pantry', 'rack', 'prep', 'decor', 'recipes', 'computer', 'counter', 'display', 'bin', 'market', 'sign'];
+const STATION_ASSETS: AssetId[] = ['oven', 'fridge', 'pantry', 'mixer', 'sheeter', 'fryer', 'waffle', 'steamer', 'prep', 'prep2', 'decor', 'recipes', 'computer', 'counter', 'display', 'cakes', 'bin', 'market', 'sign'];
 
 function GlbModel({ url, scale = 1, id }: { url: string; scale?: number; id: AssetId }) {
   const { scene } = useGLTF(url);
@@ -67,10 +69,6 @@ const Scenery = memo(function Scenery({ shop }: { shop: GameState['shop'] }) {
       <mesh rotation-x={-Math.PI / 2} position={[(m.minX + m.maxX) / 2, 0.012, 0]} receiveShadow><planeGeometry args={[m.maxX - m.minX, m.maxZ - m.minZ]} /><meshStandardMaterial map={floor} roughness={0.75} /></mesh>
       <mesh rotation-x={-Math.PI / 2} position={[(YARD.minX + YARD.maxX) / 2, 0, (YARD.minZ + YARD.maxZ) / 2]} receiveShadow><planeGeometry args={[YARD.maxX - YARD.minX, YARD.maxZ - YARD.minZ]} /><meshStandardMaterial map={ground} roughness={1} /></mesh>
       <mesh rotation-x={-Math.PI / 2} position={[0, -0.02, 0]}><circleGeometry args={[90, 40]} /><meshStandardMaterial color="#bfe3a4" roughness={1} /></mesh>
-      <mesh position={[1.6, 0.86, 0.36]} material={GLASS}><boxGeometry args={[4.34, 0.72, 0.015]} /></mesh>
-      <mesh position={[1.6, 1.23, 0]} material={GLASS}><boxGeometry args={[4.3, 0.012, 0.7]} /></mesh>
-      <mesh position={[-0.56, 0.86, 0]} material={GLASS}><boxGeometry args={[0.015, 0.72, 0.7]} /></mesh>
-      <mesh position={[3.76, 0.86, 0]} material={GLASS}><boxGeometry args={[0.015, 0.72, 0.7]} /></mesh>
       <Screen />
       {level < 4 && <GrowSign x={m.maxX + 1.5} />}
     </>
@@ -90,28 +88,17 @@ function GrowSign({ x }: { x: number }) {
   return <group position={[x, 0, 6.6]} rotation-y={-0.15}><mesh geometry={post} material={MATTE} castShadow /><mesh position={[0, 0.95, 0.035]}><planeGeometry args={[1.2, 0.42]} /><meshStandardMaterial map={tex} /></mesh></group>;
 }
 
+/** Whatever is standing on a table. */
 function Placed({ s }: { s: GameState }) {
-  const at = (id: StationId) => station(id);
   const editing = useStudio((x) => x.workId), deciding = useUi((u) => u.win?.id === 'decorate'), mine = useUi((u) => (u.win?.id === 'prep' ? u.win.workId : undefined));
-  const nodes = s.work.filter((w) => !w.loc.startsWith('hands')).map((w) => {
+  const my = useNet((n) => n.me), friends = useNet((n) => n.friends);
+  return s.work.map((w) => {
     const [kind, n] = w.loc.split(':');
-    // The one being worked on is drawn by the workbench or the studio instead.
-    if (kind === 'prep') { const p = PREP_SPOTS[Number(n)]!; return w.id === mine ? null : <group key={w.id} position={[p.x, 0.89, p.z]}><WorkModel s={s} w={w} /></group>; }
-    if (kind === 'decor') return deciding && editing === w.id ? null : <group key={w.id} position={[DECOR_SPOT.x, 1.015, DECOR_SPOT.z]}><WorkModel s={s} w={w} /></group>;
-    if (kind === 'rack') return <group key={w.id} position={[at('rack').x, RACK_Y[Number(n)]! + 0.01, at('rack').z]}><WorkModel s={s} w={w} /></group>;
+    // The one being worked on is drawn by the workbench or the studio instead, and a friend's by their bench.
+    if (kind === 'prep') { const p = PREP_SPOTS[Number(n)]!, by = claimedBy(s, w.loc, my); return w.id === mine || friends.some((f) => f.id === by && f.here) ? null : <group key={w.id} position={[p.x, 0.89, p.z]}><WorkModel s={s} w={w} /></group>; }
+    if (kind === 'decor') { const p = DECOR_SPOTS[Number(n)]!; return deciding && editing === w.id ? null : <group key={w.id} position={[p.x, 1.015, p.z]}><WorkModel s={s} w={w} /></group>; }
     return null;
   });
-  const d = at('display');
-  return (
-    <>
-      {nodes}
-      {s.display.slice(0, DISPLAY_SPOTS.length).map((p, i) => {
-        const r = s.recipes.find((x) => x.id === p.recipeId);
-        const spot = DISPLAY_SPOTS[i]!;
-        return r ? <group key={p.id} position={[d.x + spot.x, spot.y, d.z + spot.z]}><Batch recipe={versionOf(r, p.v)} state={p.quality.doneness} deco={p.deco} frost={p.frost} count={p.qty} scale={0.82} /></group> : null;
-      })}
-    </>
-  );
 }
 
 /** Friends playing in the same bakery. */
@@ -137,7 +124,7 @@ function Friend({ id, s }: { id: string; s: GameState }) {
     </group>
   );
 }
-function Friends({ s }: { s: GameState }) { const friends = useNet((n) => n.friends), my = useNet((n) => n.me); return <>{friends.filter((f) => f.id !== my && f.here).map((f) => <Friend key={f.id} id={f.id} s={s} />)}</>; }
+function Friends({ s }: { s: GameState }) { const friends = useNet((n) => n.friends), my = useNet((n) => n.me); return <>{friends.filter((f) => f.id !== my && f.here).map((f) => <group key={f.id}><Friend id={f.id} s={s} /><FriendBench id={f.id} s={s} /></group>)}</>; }
 
 /** Your own hands, and what's in them, when looking through your own eyes. */
 // Nothing lights a ceiling from below, so it carries its own glow.
@@ -176,12 +163,14 @@ function Customer({ a, s }: { a: Agent; s: GameState }) {
   const drive = (): Drive => {
     const mood = a.mood === 'happy' ? 'happy' : a.mood === 'sad' ? 'sad' : 'normal';
     if (!a.moving && (rt.replies.get(a.id) ?? 0) > performance.now()) return { anim: 'wave', speed: 0, holding: false, mood: 'happy' };
-    if (a.moving) return isFrozen() ? { anim: 'idle', speed: 0, holding: a.food !== null, mood } : { anim: 'walk', speed: 1.3, holding: a.food !== null, mood };
+    if (a.moving) return isFrozen() ? { anim: 'idle', speed: 0, holding: a.food !== null, mood } : { anim: 'walk', speed: a.profile.type === 'impatient' ? 2.1 : 1.6, holding: a.food !== null, mood };
     if (a.state === 'EAT') return { anim: a.t > 0.6 ? 'eat' : 'sit', speed: 0, holding: false, mood };
+    if (a.state === 'PICK') return a.food && a.t > 1.7 ? { anim: 'idle', speed: 0, holding: true, mood: 'happy' } : { anim: a.t > 0.75 ? 'pickup' : a.t > 0.05 ? 'bake' : 'idle', speed: 0, holding: false, mood };
     if (a.state === 'RECEIVE_FOOD') return { anim: 'happy', speed: 0, holding: false, mood: 'happy' };
     if (a.mood === 'sad') return { anim: 'sad', speed: 0, holding: false, mood };
-    if (a.mood === 'hungry') return { anim: 'idle', speed: 0, holding: false, mood: 'sad' };
-    return { anim: a.state === 'WAIT_FOR_FOOD' && a.t < 0.6 ? 'wow' : 'idle', speed: 0, holding: false, mood };
+    const holding = a.food !== null;
+    if (a.mood === 'hungry') return { anim: 'idle', speed: 0, holding, mood: 'sad' };
+    return { anim: a.state === 'WAIT_FOR_FOOD' && a.t < 0.6 ? 'wow' : 'idle', speed: 0, holding, mood };
   };
   const order = a.orderId ? s.orders.find((o) => o.id === a.orderId) : undefined;
   const food = a.food ? s.recipes.find((r) => r.id === a.food) : undefined;
@@ -190,7 +179,7 @@ function Customer({ a, s }: { a: Agent; s: GameState }) {
   const dish = useMemo(() => (food ? versionOf(food, order?.items[0]?.v ?? 1) : null), [food, order?.items]);
   return (
     <group ref={g}>
-      <Chibi look={a.profile.look} drive={drive} seed={a.id.charCodeAt(1) * 1.37} held={dish && !eating ? <Batch recipe={dish} state="perfect" count={1} scale={0.6} /> : undefined} />
+      <Chibi look={a.profile.look} drive={drive} seed={a.id.charCodeAt(1) * 1.37} held={dish && !eating && !(a.state === 'PICK' && a.t < 1.7) ? <Batch recipe={dish} state="perfect" count={1} scale={0.6} /> : undefined} />
       {dish && eating && atTable && <group position={[0, 0.53, 0.66]}><Batch recipe={dish} state="perfect" count={1} scale={0.55} /></group>}
       <Html center position={[0, 1.9, 0]} zIndexRange={[8, 0]} pointerEvents="none"><CustomerBubble agent={a} order={order} s={s} waving={(rt.replies.get(a.id) ?? 0) > performance.now()} /></Html>
     </group>
@@ -274,6 +263,9 @@ export function World({ shadow }: { shadow: number }) {
       <Steam on={baking} />
       <OpenSign open={s?.phase === 'open' || s?.phase === 'closing'} />
       <OvenParts s={s} />
+      <Machines s={s} />
+      <WarmCase s={s} low={shadow === 0} />
+      <ColdCase s={s} low={shadow === 0} />
       <Workbench />
       {s && win === 'decorate' && <StudioModel />}
       {s && <><Placed s={s} /><Customers s={s} /><Friends s={s} /><Markers s={s} /><OwnHands s={s} /></>}

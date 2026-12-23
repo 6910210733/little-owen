@@ -3,6 +3,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { ingredient } from '../../core/data/ingredients';
 import { versionOf } from '../../core/recipe';
+import { stageOf } from '../../core/game';
+import type { GameState } from '../../core/schema';
 import { useGame } from '../../store/game';
 import { crumbColor } from '../assets/food';
 import { bigBowl, bitGeometry, boardModel, containerGeometry, pourKind, whisk } from '../assets/ingredientModels';
@@ -10,6 +12,7 @@ import { GLAZE, MATTE } from '../assets/build';
 import { fillOf, innerY, pieceAt, spotFor, surfaceAt, widthAt } from '../bowl';
 import { PREP_SPOTS } from '../layout';
 import { rt, type Cook } from '../runtime';
+import { WorkModel } from './Food';
 
 const TOP = 0.89, BITS = 70, CHUNKS = 14;
 /** Half the size of one piece, so it can be kept clear of the bowl. */
@@ -221,6 +224,34 @@ export function Workbench() {
       {c.mode === 'measure' && <>{c.lines.map((l, i) => <Container key={l.id} id={l.id} i={i} n={c.lines.length} />)}<Stream /></>}
       {c.mode === 'mix' && <Whisk />}
       {(c.mode === 'knead' || c.mode === 'shape') && <Dough recipeId={c.recipeId} v={c.v} />}
+    </group>
+  );
+}
+
+const JARS = ['flour', 'sugar', 'milk', 'butter'];
+/** A friend's place at the table: their bowl, and the whisk or dough moving as they work. */
+export function FriendBench({ id, s }: { id: string; s: GameState }) {
+  const claim = s.claims[id], spot = claim?.startsWith('prep:') ? Number(claim.slice(5)) : -1, w = s.work.find((x) => x.loc === claim);
+  const tool = useRef<THREE.Group>(null), dough = useRef<THREE.Mesh>(null), jars = useRef<THREE.Group>(null), time = useRef(0);
+  const stage = w ? stageOf(s, w) : 'measure', rolling = stage === 'knead' || stage === 'shape';
+  const color = useMemo(() => { const r = w && s.recipes.find((x) => x.id === w.recipeId); return r ? crumbColor(versionOf(r, w.v), 'dough') : '#fff3da'; }, [s.recipes, w?.recipeId, w?.v]); // eslint-disable-line react-hooks/exhaustive-deps
+  useFrame((_, raw) => {
+    const busy = ['mix', 'knead', 'bake'].includes(rt.others.get(id)?.anim ?? '');
+    time.current += busy ? Math.min(raw, 0.05) : 0;
+    const t = time.current;
+    if (tool.current) { const a = t * 7.5; tool.current.position.set(Math.cos(a) * 0.08, 0.09, Math.sin(a) * 0.08); tool.current.rotation.set(Math.sin(a) * -0.32, 0, Math.cos(a) * -0.32); }
+    if (dough.current) { const k = Math.sin(t * 6) * 0.5 + 0.5; dough.current.scale.set(0.15 * (1 + k * 0.26), 0.1 * (1 - k * 0.42), 0.15 * (1 + k * 0.2)); dough.current.position.y = 0.03 + dough.current.scale.y * 0.75; }
+    // Whatever is being poured tips over the bowl in turn.
+    jars.current?.children.forEach((g, i) => { const on = ((t * 0.55) % JARS.length) - i, k = on > 0 && on < 1 ? Math.sin(on * Math.PI) : 0, side = i % 2 ? 1 : -1; g.position.set(side * (0.42 - k * 0.2), k * 0.44, i < 2 ? -0.14 : 0.16); g.rotation.z = side * k * 1.8; });
+  });
+  if (spot < 0 || !PREP_SPOTS[spot]) return null;
+  const at = PREP_SPOTS[spot]!;
+  return (
+    <group position={[at.x, TOP, at.z]}>
+      {!w && <><mesh geometry={bigBowl()} material={GLAZE} castShadow receiveShadow /><group ref={jars}>{JARS.map((j) => <mesh key={j} geometry={containerGeometry(j)} material={GLAZE} castShadow scale={0.95} />)}</group></>}
+      {w && !rolling && <WorkModel s={s} w={w} />}
+      {w && stage === 'mix' && <group ref={tool}><mesh geometry={whisk()} material={GLAZE} castShadow scale={0.85} /></group>}
+      {w && rolling && <><mesh geometry={boardModel()} material={MATTE} castShadow receiveShadow /><mesh ref={dough} castShadow receiveShadow><sphereGeometry args={[1, 26, 16]} /><meshStandardMaterial color={color} roughness={0.7} /></mesh></>}
     </group>
   );
 }
