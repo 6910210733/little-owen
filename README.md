@@ -2,7 +2,7 @@
 
 *Bake Something Wonderful.* A cosy 3D bakery life game for the browser, in Thai and English.
 
-Version 0.5: boys as well as girls, colours tried on the shop as you point at them, a stock room with real shelves, an oven with doors, trays and a knob that turn and slide, and twenty gestures. Version 0.4: always sideways on phones and tablets, larger see-through messages, and a name of your own over the door. Version 0.3 added a wardrobe of over a hundred pieces, moods for the shop's light and weather, a bell on the door, and people strolling past. On top of 0.2's furnishing, computer, 3D baking bench, cake studio and online play for three. [docs/ROADMAP.md](docs/ROADMAP.md) lists what is done and what is not.
+Version 0.6: four places to bake and two to decorate, so nobody gets in anyone's way online; a mixer, a dough sheeter, a fryer, a waffle iron and a steamer; heat lamps over the display case; a glass cake fridge guests open themselves; no more waiting for things to cool; and a softer walk. Version 0.5: boys as well as girls, colours tried on the shop as you point at them, a stock room with real shelves, an oven with doors, trays and a knob that turn and slide, and twenty gestures. Version 0.4: always sideways on phones and tablets, larger see-through messages, and a name of your own over the door. Version 0.3 added a wardrobe of over a hundred pieces, moods for the shop's light and weather, a bell on the door, and people strolling past. On top of 0.2's furnishing, computer, 3D baking bench, cake studio and online play for three. [docs/ROADMAP.md](docs/ROADMAP.md) lists what is done and what is not.
 
 ## วิธีเล่น (ภาษาไทย)
 
