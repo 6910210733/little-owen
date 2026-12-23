@@ -10,7 +10,7 @@ const book = seedRecipes().map(latest);
 const by = (en: string) => book.find((r) => r.name.en === en)!;
 const good = (r: RecipeDraft, over: Partial<BakeInput> = {}): BakeInput => ({
   recipe: r, measured: r.ingredients, ingredientQuality: 0.85, scores: { mix: 0.95, knead: 0.95, shape: 0.95, decorate: 0.95 },
-  heat: heatNeeded(r.category, mixture(r.ingredients).water), avgTemp: 175, coolRatio: 1, skill: 0, equipment: 1, lucky: false, ...over,
+  heat: heatNeeded(r.category, mixture(r.ingredients).water), avgTemp: 175, skill: 0, equipment: 1, lucky: false, ...over,
 });
 
 describe('quality engine', () => {
@@ -45,7 +45,7 @@ describe('quality engine', () => {
     const lazy = { ...bread, stages: bread.stages.filter((s) => s !== 'knead') };
     expect(forecast(lazy).quality.texture).toBeLessThan(forecast(bread).quality.texture - 5);
     const cake = by('Strawberry Cream Cake');
-    expect(forecast({ ...cake, stages: ['measure', 'mix', 'knead', 'bake', 'cool', 'decorate'] }).quality.notes).toContain('overworked');
+    expect(forecast({ ...cake, stages: ['measure', 'mix', 'knead', 'bake', 'decorate'] }).quality.notes).toContain('overworked');
   });
   it('rewards flavour pairs and reports secret ones', () => {
     const base = by('Butter Cookies');

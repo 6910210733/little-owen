@@ -11,7 +11,7 @@ import { Street } from '../src/game/street';
 describe('clothes', () => {
   const plain = { ...DEFAULT_LOOK, hat: 'none', apron: 'none' };
   it.each(Object.keys(PARTS) as (keyof typeof PARTS)[])('every %s has a shape of its own', (key) => {
-    const size = (id: string) => { const g = chibiGeometry(wear(plain, key, id)); return [g.head, g.torso, g.arm, g.leg, g.faces.normal].map((x) => { const p = x.getAttribute('position').array; let sum = 0; for (const v of p) sum += v * v; expect(Number.isFinite(sum)).toBe(true); return `${p.length}:${sum.toFixed(4)}`; }).join('|'); };
+    const size = (id: string) => { const g = chibiGeometry(wear(plain, key, id)); return [g.head, g.torso, g.arm, g.fore, g.leg, g.faces.normal].map((x) => { const p = x.getAttribute('position').array; let sum = 0; for (const v of p) sum += v * v; expect(Number.isFinite(sum)).toBe(true); return `${p.length}:${sum.toFixed(4)}`; }).join('|'); };
     const all = PARTS[key].items.map((i) => size(i.id));
     expect(new Set(all).size).toBe(all.length);
   }, 60000);
@@ -36,7 +36,7 @@ describe('boys and girls', () => {
   it('are built differently, and nothing they wear goes missing', () => {
     const width = (l: typeof DEFAULT_LOOK) => { const g = chibiGeometry(l).torso; g.computeBoundingBox(); return g.boundingBox!.max.x - g.boundingBox!.min.x; };
     expect(width(BOY_LOOK)).toBeLessThan(width({ ...BOY_LOOK, body: 'girl' }));
-    for (const s of SETS) for (const body of ['girl', 'boy'] as const) { const g = chibiGeometry({ ...BOY_LOOK, body, ...s.wear }); for (const x of [g.head, g.torso, g.arm, g.leg, ...Object.values(g.faces)]) expect(Array.from(x.getAttribute('position').array).every(Number.isFinite)).toBe(true); }
+    for (const s of SETS) for (const body of ['girl', 'boy'] as const) { const g = chibiGeometry({ ...BOY_LOOK, body, ...s.wear }); for (const x of [g.head, g.torso, g.arm, g.fore, g.leg, ...Object.values(g.faces)]) expect(Array.from(x.getAttribute('position').array).every(Number.isFinite)).toBe(true); }
   }, 60000);
   it('both turn up by chance', () => { const r = rng(4), all = Array.from({ length: 60 }, () => randomLook(r).body); expect(all.filter((b) => b === 'boy').length).toBeGreaterThan(15); expect(all.filter((b) => b === 'girl').length).toBeGreaterThan(15); });
   it('every gesture is a pose of its own', () => {

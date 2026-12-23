@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { available, BAKE_PACE, DEFAULT_LOOK, execute, inHands, newGame, stageOf, stockOf, type CommandArgs, type CommandName } from '../src/core/game';
+import { available, BAKE_PACE, displayCount, DEFAULT_LOOK, execute, inHands, newGame, stageOf, stockOf, type CommandArgs, type CommandName } from '../src/core/game';
 import { latest, fairPrice } from '../src/core/recipe';
 import { decodeRecipe, decodeSave, encodeRecipe, encodeSave, parseSave } from '../src/core/save';
-import { CustomerSim } from '../src/core/customers';
-import { placeProblem, reachable, roomOf } from '../src/core/layout';
+import { CustomerSim, takenCakes } from '../src/core/customers';
+import { cookerOf } from '../src/core/data/machines';
+import { CAKE_DOORS, placeProblem, reachable, roomOf } from '../src/core/layout';
 import { DIFFICULTY, pressure } from '../src/core/data/difficulty';
 import { FURNITURE } from '../src/core/data/furniture';
 import { MOODS } from '../src/core/data/mood';
@@ -36,10 +37,9 @@ class Game {
     const w = () => this.s.work.find((x) => x.id === id)!;
     for (const st of ['mix', 'knead', 'shape'] as const) if (stageOf(this.s, w()) === st) this.do('completeStage', { workId: id, stage: st, score: 0.95 });
     expect(w().loc).toBe('hands:host');
-    this.do('moveWork', { workId: id, to: 'oven' });
+    this.do('moveWork', { workId: id, to: cookerOf(v.category) });
     this.ticks(v.minutes);
     this.do('moveWork', { workId: id, to: 'hands' });
-    if (stageOf(this.s, w()) === 'cool') { this.do('moveWork', { workId: id, to: 'rack' }); this.ticks(9); this.do('moveWork', { workId: id, to: 'hands' }); }
     if (stageOf(this.s, w()) === 'decorate') {
       this.do('moveWork', { workId: id, to: 'decor' });
       this.do('decorate', { workId: id, frost: { base: '#ffb9c9', drip: null }, deco: Array.from({ length: 12 }, (_, i) => ({ id: ['whip', 'strawberry', 'bear'][i % 3]!, p: [0.13 * Math.cos(i * 0.52), 0.23, 0.13 * Math.sin(i * 0.52)] as [number, number, number], n: [0, 1, 0] as [number, number, number], r: 0, s: 1 })) });
@@ -87,9 +87,6 @@ describe('baking loop', () => {
     g.do('completeStage', { workId: id, stage: 'shape', score: 1 });
     g.do('moveWork', { workId: id, to: 'oven' });
     g.ticks(60);
-    g.do('moveWork', { workId: id, to: 'hands' });
-    g.do('moveWork', { workId: id, to: 'rack' });
-    g.ticks(9);
     g.do('moveWork', { workId: id, to: 'hands' });
     expect(g.s.work[0]!.result!.doneness).toBe('burnt');
     expect(g.events).toContain('oven_burning');
@@ -286,7 +283,7 @@ it('opens a save from the first version', () => {
   const r = parseSave(old);
   expect(r.ok).toBe(true);
   if (!r.ok) return;
-  expect(r.state.version).toBe(4);
+  expect(r.state.version).toBe(5);
   expect(r.state.player.look).toMatchObject({ hair: 'bob', glasses: 'none', shoeStyle: 'shoes' });
   expect(r.state.shop.mood.preset).toBe('natural');
   expect(r.state.player.name).toBe('เก่า');
@@ -300,14 +297,14 @@ it('opens a save from the second version with the same clothes and shop', () => 
   const old = { ...s, version: 2, coins: 777, shop: { ...shop, level: 3 }, player: { name: 'สอง', look: { skin: '#f3c7a3', hair: 'curly', hairColor: '#3a2a2a', eyes: '#3f6b57', outfit: '#8fb7dd', apron: 'none', hat: 'beret', shoes: '#fffaf0' } } };
   const r = parseSave(JSON.parse(JSON.stringify(old)));
   if (!r.ok) throw new Error(r.error);
-  expect(r.state).toMatchObject({ version: 4, coins: 777, shop: { level: 3, mood: { sky: 'clock' } }, player: { name: 'สอง', look: { hair: 'curly', outfit: '#8fb7dd', hat: 'beret', hatColor: '#ee6f86', back: 'none' } } });
+  expect(r.state).toMatchObject({ version: 5, coins: 777, shop: { level: 3, mood: { sky: 'clock' } }, player: { name: 'สอง', look: { hair: 'curly', outfit: '#8fb7dd', hat: 'beret', hatColor: '#ee6f86', back: 'none' } } });
 });
 
 it('opens a save from the third version, dressed exactly as it was', () => {
   const s = newGame('Three', { ...DEFAULT_LOOK, hat: 'berry', top: 'dots' }, 3), { body: _b, bottom: _t, bottomColor: _c, ...look } = s.player.look;
   const r = parseSave(JSON.parse(JSON.stringify({ ...s, version: 3, coins: 321, player: { ...s.player, look } })));
   if (!r.ok) throw new Error(r.error);
-  expect(r.state).toMatchObject({ version: 4, coins: 321, player: { look: { ...look, body: 'girl', bottom: 'none' } } });
+  expect(r.state).toMatchObject({ version: 5, coins: 321, player: { look: { ...look, body: 'girl', bottom: 'none' } } });
 });
 
 describe('while a window is open', () => {
@@ -346,4 +343,134 @@ it('names the shop, tidily', () => {
   expect(g.s.shop.name).toBe('บ้าน ขนม');
   expect(g.no('renameShop', { name: '  ' })).toBe('no_name');
   const r = decodeSave(encodeSave(g.s)); expect(r.ok && r.state.shop.name).toBe('บ้าน ขนม');
+});
+
+describe('a kitchen for several people', () => {
+  const dough = { flour: 100, sugar: 45, butter: 60, egg: 1, vanilla: 2 };
+  const begin = (g: Game, who: string, spot: number, tag: string) => { g.do('claimSpot', { kind: 'prep', spot }, who); g.do('startWork', { recipeId: 'buttercookie', measured: dough, spot, tag }, who); };
+  it('gives each cook a place of their own, and nobody can touch it', () => {
+    const g = new Game();
+    g.do('claimSpot', { kind: 'prep', spot: 0 }, 'a');
+    expect(() => g.do('claimSpot', { kind: 'prep', spot: 0 }, 'b')).toThrow('table_busy');
+    g.do('claimSpot', { kind: 'prep', spot: 1 }, 'b');
+    // Without asking for a spot, people are put where there's really room, even before a bowl is out.
+    g.do('startWork', { recipeId: 'buttercookie', measured: dough }, 'c');
+    expect(g.s.work[0]!.loc).toBe('prep:2');
+    begin(g, 'a', 0, 'aaaa1');
+    const w = g.s.work.find((x) => x.id === 'w-aaaa1')!;
+    expect(w.loc).toBe('prep:0');
+    expect(() => g.do('completeStage', { workId: w.id, stage: 'mix', score: 1 }, 'b')).toThrow('wrong_place');
+    expect(() => g.do('moveWork', { workId: w.id, to: 'hands' }, 'b')).toThrow('someone_has_it');
+    expect(() => g.do('startWork', { recipeId: 'buttercookie', measured: dough, tag: 'aaaa1' }, 'b')).toThrow('duplicate_transaction');
+    // Once they step away, a friend can take over.
+    g.do('releaseSpot', {}, 'a');
+    g.do('completeStage', { workId: w.id, stage: 'mix', score: 1 }, 'b');
+  });
+  it('frees the place of someone who leaves, and two people can decorate', () => {
+    const g = new Game();
+    g.do('claimSpot', { kind: 'decor', spot: 1 }, 'a');
+    expect(() => g.do('claimSpot', { kind: 'decor', spot: 1 }, 'b')).toThrow('table_busy');
+    g.do('claimSpot', { kind: 'decor', spot: 0 }, 'b');
+    g.do('dropHands', { actor: 'a' });
+    g.do('claimSpot', { kind: 'decor', spot: 1 }, 'c');
+    expect(Object.keys(g.s.claims).sort()).toEqual(['b', 'c']);
+    expect(() => g.do('claimSpot', { kind: 'prep', spot: 9 }, 'b')).toThrow('table_busy');
+  });
+});
+
+describe('machines', () => {
+  const start = (g: Game, id: string) => { const v = latest(g.s.recipes.find((r) => r.id === id)!); g.s = { ...g.s, inventory: v.ingredients.map((l) => ({ id: l.id, qty: l.qty * 3, quality: 0.85, expires: 9 })) }; g.do('startWork', { recipeId: id, measured: Object.fromEntries(v.ingredients.map((l) => [l.id, l.qty])), tag: 'test1' }); return 'w-test1'; };
+  const w = (g: Game) => g.s.work[0]!;
+  it('mix, knead and roll for you, then fry, all the way to the warm case', () => {
+    const g = new Game(), id = start(g, 'patongko');
+    g.do('moveWork', { workId: id, to: 'mixer' });
+    g.ticks(4);
+    expect(() => g.do('moveWork', { workId: id, to: 'hands' })).toThrow('still_running');
+    g.ticks(9);
+    expect(g.events).toContain('machine_done');
+    g.do('moveWork', { workId: id, to: 'hands' });
+    expect(stageOf(g.s, w(g))).toBe('shape');
+    expect(w(g).scores.mix).toBeGreaterThan(0.9); expect(w(g).scores.knead).toBeGreaterThan(0.9);
+    expect(g.no('moveWork', { workId: id, to: 'fryer' })).toBe('not_ready_for_oven');
+    g.do('moveWork', { workId: id, to: 'sheeter' }); g.ticks(7); g.do('moveWork', { workId: id, to: 'hands' });
+    expect(g.no('moveWork', { workId: id, to: 'oven' })).toBe('wrong_machine');
+    g.do('moveWork', { workId: id, to: 'fryer' }); g.ticks(10); g.do('moveWork', { workId: id, to: 'hands' });
+    expect(w(g).result!.stars).toBeGreaterThanOrEqual(4);
+    g.do('stockDisplay', { workId: id, price: 12 });
+    expect(displayCount(g.s, 'display')).toBeGreaterThan(0); expect(displayCount(g.s, 'cakes')).toBe(0);
+  });
+  it.each(['honeywaffle', 'custardbao', 'churros', 'pandanwaffle', 'pandanbao'])('%s comes out well', (id) => {
+    const g = new Game(), v = latest(g.s.recipes.find((r) => r.id === id)!);
+    g.s = { ...g.s, recipes: g.s.recipes.map((r) => ({ ...r, unlocked: true })), inventory: v.ingredients.map((l) => ({ id: l.id, qty: l.qty, quality: 0.85, expires: 9 })) };
+    const made = g.bake(id);
+    expect(made.result!.stars).toBeGreaterThanOrEqual(4);
+    expect(inHands(g.s)!.id).toBe(made.id);
+  });
+  it('left running far too long, the mixer overworks it', () => { const g = new Game(), id = start(g, 'patongko'); g.do('moveWork', { workId: id, to: 'mixer' }); g.ticks(60); g.do('moveWork', { workId: id, to: 'hands' }); expect(w(g).scores.mix).toBeLessThan(0.6); });
+  it('only hold so much', () => {
+    const g = new Game(); const id = start(g, 'patongko');
+    g.do('moveWork', { workId: id, to: 'mixer' });
+    g.do('startWork', { recipeId: 'patongko', measured: { breadflour: 280, milk: 190 }, tag: 'test2' });
+    expect(g.no('moveWork', { workId: 'w-test2', to: 'mixer' })).toBe('machine_busy');
+  });
+});
+
+describe('two places to sell from', () => {
+  const product = (recipeId: string, qty: number) => ({ id: `p-${recipeId}`, recipeId, v: 1, qty, price: 12, quality: { taste: 85, texture: 85, moisture: 85, sweetness: 85, appearance: 85, baking: 85, overall: 85, stars: 4 as const, doneness: 'perfect' as const, notes: [], discoveries: [], lucky: false }, madeDay: 1, deco: [], frost: { base: null, drip: null } });
+  it('keeps cakes and warm bakes apart, each with its own room', () => {
+    const g = new Game();
+    g.s = { ...g.s, display: [product('buttercookie', 24)] as never };
+    const cake = g.bake('strawberrycake');
+    expect(cake.loc).toBe('hands:host');
+    g.do('stockDisplay', { workId: cake.id, price: 20 });
+    expect(displayCount(g.s, 'cakes')).toBeGreaterThan(0);
+  });
+  it('lets a cake be sold without decorating it', () => {
+    const g = new Game(), v = latest(g.s.recipes.find((r) => r.id === 'strawberrycake')!);
+    g.do('startWork', { recipeId: 'strawberrycake', measured: Object.fromEntries(v.ingredients.map((l) => [l.id, l.qty])), tag: 'cake1' });
+    g.do('completeStage', { workId: 'w-cake1', stage: 'mix', score: 1 }); g.do('moveWork', { workId: 'w-cake1', to: 'oven' }); g.ticks(v.minutes); g.do('moveWork', { workId: 'w-cake1', to: 'hands' });
+    g.do('leavePlain', { workId: 'w-cake1' });
+    expect(g.s.work[0]!.result!.overall).toBeGreaterThan(40);
+    g.do('stockDisplay', { workId: 'w-cake1', price: 9 });
+  });
+  it('guests open the fridge, take a cake themselves, then queue and pay', () => {
+    const g = new Game();
+    g.s = { ...g.s, display: [product('strawberrycake', 16)] as never };
+    g.do('openShop', {});
+    const sim = new CustomerSim(g.s, rng(3)), seen = new Set<string>(), carried = new Set<string>();
+    let most = 0;
+    for (let i = 0; i < 9000; i++) {
+      sim.step(0.05, { get: () => g.s, run: (n, a) => { const r = execute(g.s, n, a); if (r.ok) g.s = r.state; return r; } });
+      const o = g.s.orders.find((x) => x.status === 'ready');
+      if (o && i % 60 === 0) g.do('serveOrder', { id: o.id });
+      for (const a of sim.agents) { seen.add(a.state); if (a.state === 'PICK' && !a.moving) { expect(Math.min(...CAKE_DOORS.map((d) => Math.hypot(d.x - a.pos.x, d.z - a.pos.z)))).toBeLessThan(0.1); if (a.food) carried.add(a.id); } if (a.state === 'QUEUE' || a.state === 'ORDER') if (a.wish) expect(a.food).not.toBeNull(); }
+      most = Math.max(most, [...takenCakes(sim.agents, g.s).values()].reduce((a, b) => a + b, 0));
+      expect(most).toBeLessThanOrEqual(16);
+    }
+    expect(seen.has('PICK')).toBe(true);
+    expect(carried.size).toBeGreaterThan(2);
+    expect(g.s.today.served).toBeGreaterThan(2);
+  });
+});
+
+it('opens a save from 0.5: cooling is gone, nothing is lost, and furniture in the way is put aside', () => {
+  const g = new Game(), cookie = g.bake('buttercookie');
+  const done = { ...cookie, loc: 'rack:0', result: null, qty: 0, stageIdx: 4, coolMin: 3 } as Record<string, unknown>; delete done.runMin;
+  const old = { ...structuredClone(g.s), version: 4 } as any;
+  delete old.claims;
+  old.recipes = old.recipes.filter((r: any) => !['fried', 'waffle', 'steamed'].includes(r.versions[0].category));
+  for (const c of ['fried', 'waffle', 'steamed']) delete old.skill[c];
+  for (const r of old.recipes) for (const v of r.versions) { const i = v.stages.indexOf('bake'); v.stages.splice(i + 1, 0, 'cool'); }
+  old.work = [done, { ...done, id: 'w9', recipeId: 'strawberrycake', stageIdx: 4, loc: 'decor' }, { ...done, id: 'w8', loc: 'prep:1', stageIdx: 1 }];
+  old.furniture.push({ ...old.furniture[0], id: 'fx', x: 5, z: 0.4, boxed: false });
+  const read = parseSave(old);
+  if (!read.ok) throw new Error(read.error);
+  const s = read.state, w = (id: string) => s.work.find((x) => x.id === id)!;
+  expect(s.recipes.some((r) => r.versions.some((v) => (v.stages as string[]).includes('cool')))).toBe(false);
+  expect(s.recipes.some((r) => r.id === 'patongko')).toBe(true);
+  expect(stageOf(s, w(cookie.id))).toBe('done'); expect(w(cookie.id).result).not.toBeNull(); expect(w(cookie.id).loc).toMatch(/^prep:/);
+  expect(w('w9').loc).toBe('decor:0'); expect(stageOf(s, w('w9'))).toBe('decorate');
+  expect(stageOf(s, w('w8'))).toBe('mix'); expect(w('w8').loc).toBe('prep:1');
+  expect(s.furniture.find((f) => f.id === 'fx')!.boxed).toBe(true);
+  expect(s.furniture.filter((f) => !f.boxed).length).toBeGreaterThan(8);
 });

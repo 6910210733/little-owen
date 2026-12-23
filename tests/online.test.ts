@@ -76,6 +76,31 @@ describe('playing together', () => {
     for (const p of [a, b, h]) await p.room.leave();
   }, 20000);
 
+  it('two people reaching for the same spot, then cooking side by side, never touch each other’s bowl', async () => {
+    const h = await host(), a = new Player(await sdk().joinById(h.room.roomId, hello('A')));
+    await until(() => !!a.state);
+    h.do('claimSpot', { kind: 'prep', spot: 0 }); a.do('claimSpot', { kind: 'prep', spot: 0 });
+    await until(() => h.no.length + a.no.length === 1);
+    const [won, lost] = h.no.length ? [a, h] : [h, a];
+    expect(lost.no).toEqual(['table_busy']);
+    lost.do('claimSpot', { kind: 'prep', spot: 1 });
+    const measured = { flour: 200, sugar: 90, butter: 120, egg: 1, vanilla: 4 };
+    won.do('startWork', { recipeId: 'buttercookie', measured, spot: 0, tag: 'mine01' }); lost.do('startWork', { recipeId: 'buttercookie', measured, spot: 1, tag: 'mine02' });
+    await until(() => won.state!.work.length === 2 && lost.state!.work.length === 2);
+    const at = (p: Player, id: string) => p.state!.work.find((w) => w.id === id)!;
+    expect([at(won, 'w-mine01').loc, at(won, 'w-mine02').loc]).toEqual(['prep:0', 'prep:1']);
+    lost.do('completeStage', { workId: 'w-mine01', stage: 'mix', score: 0.1 });
+    await until(() => lost.no.length === 2);
+    expect(at(won, 'w-mine01').stageIdx).toBe(1);
+    won.do('moveWork', { workId: 'w-mine01', to: 'mixer' }); lost.do('moveWork', { workId: 'w-mine02', to: 'mixer' });
+    await until(() => lost.no.at(-1) === 'machine_busy');
+    // Leaving gives the place back.
+    lost.do('releaseSpot', {});
+    await until(() => Object.keys(won.state!.claims).length === 1);
+    expect(h.state).toEqual(a.state);
+    await a.room.leave(); await until(() => !(a.me in h.state!.claims)); await h.room.leave();
+  }, 20000);
+
   it('refuses cheating and nonsense without falling over', async () => {
     const h = await host(), a = new Player(await sdk().joinById(h.room.roomId, hello('A')));
     await until(() => !!a.state);
